@@ -35,6 +35,22 @@ A large PDF usually contains many invoices. The worker splits pages into batches
 ## Crash recovery (job lease)
 A worker `heartbeat`s `locked_at` every 60 s. Each poll loop first calls `reap_expired`: any `running` job whose `locked_at` is older than 300 s goes back to `queued` (attempts preserved; `claim` increments them) or, if `attempts >= max_attempts`, to `failed` with error "lease expired". Because processing is idempotent (`UNIQUE(document_id, seq)`, batch checkpoints), a reclaimed job is safe to rerun.
 
+## Queue semantics
+Every job transition happens inside the queue method, in ONE transaction that also updates
+documents.status and appends a processing_events row. Nothing else may change job or document status.
+
+| Call | Job | Document | Event |
+|---|---|---|---|
+| enqueue | new row queued | queued | job_queued |
+| claim | queued->running, attempts+1, locked_by/at, started_at | processing | job_started |
+| heartbeat | locked_at=now (only if running AND locked_by=worker, else LeaseLostError) | - | - |
+| complete | running->succeeded, finished_at, checkpoint (ownership checked) | processed | job_succeeded |
+| fail(retryable, attempts<max) | running->queued, available_at = now + 5s * 2^attempts, lease cleared | queued | job_retry_scheduled |
+| fail(non-retryable or attempts>=max) | running->failed, error, finished_at | failed | job_failed |
+| retry (manual) | failed->queued, available_at=now, attempts reset to 0 | queued | job_retried |
+| reap_expired | expired running -> queued (attempts<max) or failed "lease expired" | queued / failed | job_lease_expired |
+A zombie worker that lost its lease gets LeaseLostError on its next heartbeat/complete/fail and must stop without writing results.
+
 ## Review policy
 `needs_review = any ValidationIssue with triggers_review`. Every `PATCH /invoices/{id}` appends one `invoice_corrections` row per changed field, re-runs all rules, rebuilds `search_text` + embedding, and sets status `corrected` if no review-triggering issue remains, else `needs_review`.
 

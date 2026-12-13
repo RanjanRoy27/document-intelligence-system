@@ -263,9 +263,9 @@ class JobQueue(Protocol):
 
     def enqueue(self, document_id: UUID) -> UUID: ...
     def claim(self, worker_id: str) -> Optional["JobOut"]: ...  # queued -> running; attempts += 1; sets locked_by/locked_at
-    def heartbeat(self, job_id: UUID, worker_id: str) -> None: ...  # refresh locked_at; called every JOB_HEARTBEAT_SECONDS
-    def complete(self, job_id: UUID, checkpoint: Optional[dict[str, Any]] = None) -> None: ...
-    def fail(self, job_id: UUID, error: str, retryable: bool) -> None: ...
+    def heartbeat(self, job_id: UUID, worker_id: str) -> None: ...  # raises LeaseLostError
+    def complete(self, job_id: UUID, worker_id: str, checkpoint: Optional[dict[str, Any]] = None) -> None: ...  # raises LeaseLostError
+    def fail(self, job_id: UUID, worker_id: str, error: str, retryable: bool) -> None: ...  # raises LeaseLostError
     def retry(self, job_id: UUID) -> None: ...  # failed -> queued (manual)
     def reap_expired(self, lease_seconds: int = JOB_LEASE_SECONDS) -> int:
         """running jobs with locked_at older than the lease: -> queued if attempts < max_attempts,
@@ -275,6 +275,10 @@ class JobQueue(Protocol):
 
 class CorruptFileError(Exception):
     pass
+
+
+class LeaseLostError(Exception):
+    """Worker no longer owns the job (reaped, reclaimed, finished, or never owned)."""
 
 
 # --------------------------------------------------------------------------- #
