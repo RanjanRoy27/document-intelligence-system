@@ -22,6 +22,7 @@ Sync = validate + store + enqueue. Everything slow (OCR, LLM, embeddings) is asy
 - Money precision: values with more than 4 decimal places are rounded half-up to 4; `|value| >= 1e14` is rejected (matches `NUMERIC(18,4)`; Postgres never rounds or overflows silently). Implemented once in `_to_decimal`.
 - Currency: the model checks format only (3 letters, upper-cased). Unknown codes are flagged by V019 against `allowed_currencies` in `docs/validation_rules.yaml`, the only place the list lives.
 - Missing = `null`. Unsure = value kept + field name in `uncertain_fields`. Never guess, never compute a missing figure.
+- Evidence is requested, not enforced by the model. Absence is rule V018 (review), not a parse error.
 - Pages are 1-based. Images are page 1. For spreadsheets one sheet = one `PageContent` (`sheet_name`, `row_start/end`); very large sheets are split by row range.
 - Errors: `{"error": {"code", "message", "details"}}` (`ErrorResponse`). Per-file upload problems go inside `UploadResponse`, status stays 202.
 - Pagination: `page`, `page_size` (max 100), responses carry `total`.

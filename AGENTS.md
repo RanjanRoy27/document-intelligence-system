@@ -18,7 +18,7 @@ Flow: upload -> background job -> read pages (digital / OCR / spreadsheet) -> LL
 ## Hard rules
 1. The LLM extracts; Python verifies. No LLM call may decide whether numbers add up.
 2. All money is `Decimal` (NUMERIC in DB, string in JSON). Never `float`.
-3. Never invent values: unknown = `null`, plus `uncertain_fields` when unsure. Every non-null core field carries `FieldEvidence`.
+3. Never invent values: unknown = `null`, plus `uncertain_fields` when unsure. Prompts must request `FieldEvidence` for every non-null core field, and the extractor never fabricates it. A missing one is accepted at extraction and flagged later by rule V018, never rejected or retried.
 4. No business logic in route handlers. Routes call services; services call processors/extractor/validator.
 5. All job status changes go through `assert_transition`. Job processing must be idempotent (retry never duplicates invoices: `UNIQUE(document_id, seq)`). Workers heartbeat and call `reap_expired` (lease in `contracts.py`).
 6. Magic-byte file detection, size limits, never trust filename or client content-type. A bad file never fails the batch.

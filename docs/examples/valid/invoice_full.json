@@ -13,7 +13,13 @@
   ],
   "evidence": [
     {"field": "invoice_number", "value": "INV-1001", "source_snippet": "Invoice No: INV-1001", "page": 1},
+    {"field": "invoice_date", "value": "15-Nov-2026", "source_snippet": "Invoice Date: 15-Nov-2026", "page": 1},
+    {"field": "supplier_name", "value": "ABC Supplies Ltd", "source_snippet": "ABC Supplies Ltd", "page": 1},
+    {"field": "customer_name", "value": "XYZ Traders", "source_snippet": "Bill To: XYZ Traders", "page": 1},
+    {"field": "subtotal", "value": "1,000.00", "source_snippet": "Subtotal  1,000.00", "page": 1},
+    {"field": "tax", "value": "150.00", "source_snippet": "VAT (15%)  150.00", "page": 1},
     {"field": "total", "value": "1,150.00", "source_snippet": "Total Due  BDT 1,150.00", "page": 1},
+    {"field": "currency", "value": "BDT", "source_snippet": "Currency: BDT", "page": 1},
     {"field": "line_items[1].amount", "value": "500.00", "source_snippet": "Printer toner 5 100.00 500.00", "page": 1}
   ],
   "uncertain_fields": [],
