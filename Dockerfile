@@ -7,6 +7,7 @@ WORKDIR /app
 
 COPY pyproject.toml ./
 COPY backend ./backend
+COPY prompts ./prompts
 RUN pip install --no-cache-dir .
 
 EXPOSE 8000

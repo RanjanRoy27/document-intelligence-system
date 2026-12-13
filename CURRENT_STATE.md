@@ -15,3 +15,5 @@ Update at the end of every slice. Keep it short.
 
 ## Next slice
 S0 walking skeleton.
+## manual testing 
+got all the test passed and no error in step 1 

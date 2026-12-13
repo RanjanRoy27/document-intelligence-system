@@ -24,5 +24,8 @@
 | 19 | Pin `psycopg[binary]==3.3.10` | PostgreSQL driver for the API and worker processes. | â€” |
 | 20 | Pin `uvicorn==0.56.0` | ASGI server for the FastAPI service. | â€” |
 | 21 | Pin `setuptools==80.9.0` | Build backend required to install the application package in Docker. | â€” |
+| 22 | Pin `google-genai==3.9.0` | Official Google SDK for Gemini structured invoice extraction. | â€” |
+| 23 | Pin `PyMuPDF==2.2` | Read digital PDF text layers and page numbers. | â€” |
+| 24 | Pin `pytest==9.2.0` as the `test` extra | Run the project unit and integration tests without adding a production runtime dependency. | â€” |
 
 Add a row for every new dependency (rule 7 in AGENTS.md).

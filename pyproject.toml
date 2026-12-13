@@ -9,11 +9,20 @@ description = "AI-powered document intelligence system"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "fastapi==0.168.0",
+    "google-genai==3.9.0",
     "pydantic==2.14.4",
+    "PyMuPDF==2.2",
     "psycopg[binary]==3.3.10",
     "SQLAlchemy==2.0.54",
     "uvicorn==0.56.0",
 ]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0"]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not live'"
+markers = ["live: requires GEMINI_API_KEY and calls the real Gemini API"]
 
 [tool.setuptools.packages.find]
 where = ["."]
