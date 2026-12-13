@@ -18,4 +18,11 @@
 | 14 | Money: round half-up to 4 dp, reject >= 1e14, in the model layer | One explicit rule instead of silent DB rounding. | Currencies needing >4 dp |
 | 15 | Currency format checked in model, membership checked by V019 | Unknown code should flag for review, not fail the extraction. | — |
 
+| 16 | Pin `fastapi==0.168.0` | API framework for the HTTP service. | â€” |
+| 17 | Pin `pydantic==2.14.4` | Runtime validation and serialization for the shared contracts. | â€” |
+| 18 | Pin `SQLAlchemy==2.0.54` | SQLAlchemy 2.0 database engine and session management. | â€” |
+| 19 | Pin `psycopg[binary]==3.3.10` | PostgreSQL driver for the API and worker processes. | â€” |
+| 20 | Pin `uvicorn==0.56.0` | ASGI server for the FastAPI service. | â€” |
+| 21 | Pin `setuptools==80.9.0` | Build backend required to install the application package in Docker. | â€” |
+
 Add a row for every new dependency (rule 7 in AGENTS.md).
