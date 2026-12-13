@@ -1,0 +1,39 @@
+# Validation rule catalog (source of truth). Implemented in backend/app/validation/ (Slice 4).
+# Rules are pure functions over ExtractedInvoice, Decimal arithmetic only, no LLM.
+# Each rule needs one passing and one failing test, named test_<rule_id>_pass / test_<rule_id>_fail.
+# Requirement: R9 (identify missing fields, incorrect numerics, duplicates, inconsistencies), R10 (flag for review).
+
+tolerance:
+  # Absolute tolerance for money comparisons, per currency. "exact" would be 0.
+  default: "0.01"
+  JPY: "1"
+  KRW: "1"
+  # Comparisons V013-V015 use this absolute tolerance only. No per-line rounding allowance: stay strict, let humans review.
+
+# Allow-list for V019 (ISO 4217 active codes, seeded with the major ones; add codes here, nowhere else).
+# The Pydantic model only checks the 3-letter format on purpose: an unknown code is flagged for review, not a failed extraction.
+allowed_currencies: [AED, AFN, ALL, AMD, ARS, AUD, AZN, BAM, BDT, BGN, BHD, BRL, BWP, BYN, CAD, CHF, CLP, CNY, COP, CZK, DKK, DZD, EGP, ETB, EUR, GBP, GEL, GHS, HKD, HUF, IDR, ILS, INR, IQD, IRR, ISK, JOD, JPY, KES, KGS, KHR, KRW, KWD, KZT, LAK, LBP, LKR, MAD, MMK, MNT, MXN, MYR, NGN, NOK, NPR, NZD, OMR, PEN, PHP, PKR, PLN, QAR, RON, RSD, RUB, SAR, SEK, SGD, THB, TND, TRY, TWD, TZS, UAH, UGX, USD, UYU, UZS, VND, XAF, XOF, ZAR, ZMW]
+
+rules:
+  - {id: V001, name: missing_invoice_number,  severity: error,   review: true,  field: invoice_number, check: "invoice_number is null or blank"}
+  - {id: V002, name: missing_invoice_date,    severity: error,   review: true,  field: invoice_date,   check: "invoice_date is null"}
+  - {id: V003, name: missing_supplier_name,   severity: error,   review: true,  field: supplier_name,  check: "supplier_name is null or blank"}
+  - {id: V004, name: missing_total,           severity: error,   review: true,  field: total,          check: "total is null"}
+  - {id: V005, name: missing_currency,        severity: warning, review: true,  field: currency,       check: "currency is null"}
+  - {id: V006, name: missing_customer_name,   severity: warning, review: false, field: customer_name,  check: "customer_name is null or blank"}
+  - {id: V007, name: missing_subtotal,        severity: warning, review: false, field: subtotal,       check: "subtotal is null"}
+  - {id: V008, name: missing_tax,             severity: warning, review: false, field: tax,            check: "tax is null"}
+  - {id: V009, name: no_line_items,           severity: warning, review: false, field: line_items,     check: "line_items is empty"}
+  - {id: V010, name: invoice_date_in_future,  severity: warning, review: true,  field: invoice_date,   check: "invoice_date > today (UTC)"}
+  - {id: V011, name: non_positive_total,      severity: error,   review: true,  field: total,          check: "total is not null and total <= 0 (credit notes: flag, human decides)"}
+  - {id: V012, name: negative_quantity,       severity: error,   review: true,  field: line_items,     check: "any line quantity < 0"}
+  - {id: V013, name: line_amount_mismatch,   severity: error,   review: true,  field: line_items,     check: "for each line with quantity, unit_price, amount all present: |quantity*unit_price - amount| > tolerance"}
+  - {id: V014, name: line_items_sum_ne_subtotal, severity: error, review: true, field: subtotal,       check: "subtotal and all line amounts present: |sum(line.amount) - subtotal| > tolerance"}
+  - {id: V015, name: subtotal_plus_tax_ne_total, severity: error, review: true, field: total,          check: "subtotal, tax, total present: |subtotal + tax - total| > tolerance. Skipped (not failed) if any is null."}
+  - {id: V016, name: duplicate_invoice,       severity: error,   review: true,  field: invoice_number, check: "another stored invoice has same normalised supplier_name (casefold, collapse whitespace, strip punctuation) AND same normalised invoice_number (casefold, strip spaces/hyphens/leading zeros)"}
+  - {id: V017, name: uncertain_field,         severity: warning, review: true,  field: null,           check: "extractor listed the field in uncertain_fields (one issue per field)"}
+  - {id: V018, name: missing_evidence,        severity: warning, review: true,  field: null,           check: "a non-null core field (invoice_number, invoice_date, supplier_name, subtotal, tax, total, currency) has no FieldEvidence entry"}
+  - {id: V019, name: unrecognized_currency,   severity: warning, review: true,  field: currency,       check: "currency present but not in allowed_currencies (above)"}
+
+# Review policy: invoice.needs_review = any issue with review: true. status = needs_review if so, else extracted.
+# After a manual correction: re-run every rule; status = corrected only if no review-triggering issue remains.

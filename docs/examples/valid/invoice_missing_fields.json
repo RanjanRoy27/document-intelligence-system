@@ -1,0 +1,18 @@
+{
+  "invoice_number": null,
+  "invoice_date": null,
+  "supplier_name": "Blurry Co",
+  "customer_name": null,
+  "subtotal": null,
+  "tax": null,
+  "total": "980.5",
+  "currency": null,
+  "line_items": [],
+  "evidence": [
+    {"field": "supplier_name", "value": "Blurry Co", "source_snippet": "BLURRY CO", "page": 1},
+    {"field": "total", "value": "980.5", "source_snippet": "TOTAL 980.5", "page": 1}
+  ],
+  "uncertain_fields": ["total"],
+  "page_start": 1,
+  "page_end": 1
+}

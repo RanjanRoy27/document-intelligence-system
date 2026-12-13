@@ -1,0 +1,47 @@
+# Data contracts — how the pieces fit
+
+This file explains; it does not restate. Field lists live in `backend/app/schemas/contracts.py`, tables in `backend/db/schema.sql`, routes in `docs/api_routes.yaml`, rules in `docs/validation_rules.yaml`. `python scripts/check_contracts.py` keeps them consistent.
+
+## Pipeline
+
+```
+POST /documents (sync)            Worker (async, claims job from Postgres)
+ ├ magic-byte type check           ├ Processor.process(file) -> list[PageContent]      (digital text, else OCR per page; sheets)
+ ├ size limit, SHA-256             ├ store document_pages (text, tsvector)
+ ├ save original to disk           ├ plan page batches (segmentation), checkpoint after each batch
+ ├ documents row                   ├ Extractor.extract(batch pages) -> ExtractionResult (Gemini, structured JSON, evidence)
+ ├ processing_jobs row (queued)    ├ merge/dedupe invoices across batch boundaries, assign seq
+ └ 202 + UploadResponse(job_id per file)           ├ Validator.run(invoice, existing) -> list[ValidationIssue]
+                                   ├ upsert invoices (UNIQUE document_id+seq), line items, issues, search_text, embedding
+                                   └ job succeeded / failed; processing_events appended at every step
+```
+Sync = validate + store + enqueue. Everything slow (OCR, LLM, embeddings) is async.
+
+## Conventions
+- Money: `Decimal` in Python, `NUMERIC(18,4)` in DB, **string** in JSON. Dates ISO-8601. Ids UUID.
+- Money precision: values with more than 4 decimal places are rounded half-up to 4; `|value| >= 1e14` is rejected (matches `NUMERIC(18,4)`; Postgres never rounds or overflows silently). Implemented once in `_to_decimal`.
+- Currency: the model checks format only (3 letters, upper-cased). Unknown codes are flagged by V019 against `allowed_currencies` in `docs/validation_rules.yaml`, the only place the list lives.
+- Missing = `null`. Unsure = value kept + field name in `uncertain_fields`. Never guess, never compute a missing figure.
+- Pages are 1-based. Images are page 1. For spreadsheets one sheet = one `PageContent` (`sheet_name`, `row_start/end`); very large sheets are split by row range.
+- Errors: `{"error": {"code", "message", "details"}}` (`ErrorResponse`). Per-file upload problems go inside `UploadResponse`, status stays 202.
+- Pagination: `page`, `page_size` (max 100), responses carry `total`.
+
+## Segmentation and checkpoints (SC1)
+A large PDF usually contains many invoices. The worker splits pages into batches (default 10 pages, overlap 1 page so an invoice straddling a boundary is seen whole), calls the Extractor per batch, and writes `checkpoint = {"batches_done": n, "batches_total": N}` after each. A retry resumes at `batches_done`. Invoices that appear in two overlapping batches are merged by (invoice_number, supplier, page range). `invoice.seq` is assigned in page order after merging. Concurrency to the LLM is capped, and 429s use exponential backoff.
+
+## Job state machine
+`queued -> running -> succeeded | failed`; `running -> queued` (automatic retry with backoff while attempts < max); `failed -> queued` (manual `POST /jobs/{id}/retry`). Anything else raises `InvalidTransition` (HTTP 409). Document status mirrors the latest job: queued / processing / processed / failed; `rejected` = never entered the pipeline.
+
+## Crash recovery (job lease)
+A worker `heartbeat`s `locked_at` every 60 s. Each poll loop first calls `reap_expired`: any `running` job whose `locked_at` is older than 300 s goes back to `queued` (attempts preserved; `claim` increments them) or, if `attempts >= max_attempts`, to `failed` with error "lease expired". Because processing is idempotent (`UNIQUE(document_id, seq)`, batch checkpoints), a reclaimed job is safe to rerun.
+
+## Review policy
+`needs_review = any ValidationIssue with triggers_review`. Every `PATCH /invoices/{id}` appends one `invoice_corrections` row per changed field, re-runs all rules, rebuilds `search_text` + embedding, and sets status `corrected` if no review-triggering issue remains, else `needs_review`.
+
+## Search
+- Keyword: Postgres FTS on `invoices.tsv` / `document_pages.tsv` plus structured filters (supplier, number, currency, date range, status, needs_review).
+- Semantic: cosine distance on `invoices.embedding` (query embedded with the same model).
+- Hybrid: reciprocal-rank fusion of the two lists. `search_text` = invoice number, supplier, customer, currency, line item descriptions, and totals as text.
+
+## Security baseline (NF1)
+Magic-byte detection; size and page-count limits; stored filename is a UUID (original name kept only as metadata); uploads dir not served statically; parameterised SQL only; secrets from env; upload rate limit; CORS limited to the frontend origin.

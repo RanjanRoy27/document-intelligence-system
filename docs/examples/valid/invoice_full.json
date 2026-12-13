@@ -1,0 +1,22 @@
+{
+  "invoice_number": "INV-1001",
+  "invoice_date": "2026-11-15",
+  "supplier_name": "ABC Supplies Ltd",
+  "customer_name": "XYZ Traders",
+  "subtotal": "1000.00",
+  "tax": "150.00",
+  "total": "1150.00",
+  "currency": "BDT",
+  "line_items": [
+    {"line_no": 1, "description": "A4 paper (box)", "quantity": "10", "unit_price": "50.00", "amount": "500.00"},
+    {"line_no": 2, "description": "Printer toner", "quantity": "5", "unit_price": "100.00", "amount": "500.00"}
+  ],
+  "evidence": [
+    {"field": "invoice_number", "value": "INV-1001", "source_snippet": "Invoice No: INV-1001", "page": 1},
+    {"field": "total", "value": "1,150.00", "source_snippet": "Total Due  BDT 1,150.00", "page": 1},
+    {"field": "line_items[1].amount", "value": "500.00", "source_snippet": "Printer toner 5 100.00 500.00", "page": 1}
+  ],
+  "uncertain_fields": [],
+  "page_start": 1,
+  "page_end": 1
+}

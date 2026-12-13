@@ -1,0 +1,14 @@
+{
+  "invoice_number": "2026-0042",
+  "invoice_date": "2026-10-02",
+  "supplier_name": "Dhaka Tech Parts",
+  "customer_name": "Acme Bangladesh",
+  "subtotal": 2000,
+  "tax": 300,
+  "total": 2300,
+  "currency": "bdt",
+  "line_items": [{"line_no": 1, "description": "Sensor module", "quantity": 4, "unit_price": 500, "amount": 2000}],
+  "evidence": [{"field": "total", "value": "2300", "source_snippet": "2026-0042 | Dhaka Tech Parts | 2300", "page": 1, "sheet": "Invoices", "row": 7}],
+  "page_start": 1,
+  "page_end": 1
+}

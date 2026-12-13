@@ -1,0 +1,18 @@
+# API route contract (source of truth). Base path /api/v1. JSON errors always use ErrorResponse.
+# Models refer to names in backend/app/schemas/contracts.py. Money is a string in JSON.
+# `slice` = first slice that must serve the route. Once backend/app/main.py exists, check_contracts.py requires routes with slice <= --through
+# to be served, and always fails on undocumented /api/v1 routes.
+# Common error codes: validation_error(422) not_found(404) invalid_transition(409) unsupported_file_type, file_too_large, corrupt_file (per-file, inside UploadResponse)
+
+routes:
+  - {slice: S0, method: POST,  path: "/api/v1/documents",            status: 202, request: "multipart: files[] (1..N)", response: UploadResponse,  reqs: [R1, R5, R11, R12], note: "per-file result; a bad file never fails the batch; enqueues one job per accepted file"}
+  - {slice: S1, method: GET,   path: "/api/v1/documents",            status: 200, request: "query: status, file_type, page, page_size", response: DocumentList, reqs: [R11, R13, R14, R17]}
+  - {slice: S0, method: GET,   path: "/api/v1/documents/{id}",       status: 200, response: DocumentOut,   reqs: [R11, R17, R18]}
+  - {slice: S5, method: GET,   path: "/api/v1/documents/{id}/file",  status: 200, response: "original file bytes", reqs: [R18], note: "lets the UI show the source next to evidence"}
+  - {slice: S0, method: GET,   path: "/api/v1/jobs/{id}",            status: 200, response: JobOut,        reqs: [R11, R17]}
+  - {slice: S5, method: POST,  path: "/api/v1/jobs/{id}/retry",      status: 202, response: JobOut,        reqs: [R11], note: "409 invalid_transition unless job is failed"}
+  - {slice: S5, method: GET,   path: "/api/v1/invoices",             status: 200, request: "query: supplier, invoice_number, currency, status, needs_review, date_from, date_to, document_id, page, page_size", response: InvoiceList, reqs: [R11, R14, R19]}
+  - {slice: S0, method: GET,   path: "/api/v1/invoices/{id}",        status: 200, response: InvoiceOut,    reqs: [R11, R18, R19]}
+  - {slice: S5, method: PATCH, path: "/api/v1/invoices/{id}",        status: 200, request: InvoiceCorrectionRequest, response: InvoiceOut, reqs: [R11, R20], note: "re-validates, writes invoice_corrections rows, refreshes search_text/embedding"}
+  - {slice: S5, method: GET,   path: "/api/v1/search",               status: 200, request: "query: q, mode(keyword|semantic|hybrid), plus invoice filters, page, page_size", response: SearchResponse, reqs: [R11, R14, R15, R21]}
+  - {slice: S0, method: GET,   path: "/api/v1/health",               status: 200, response: HealthOut,     reqs: [NF1]}

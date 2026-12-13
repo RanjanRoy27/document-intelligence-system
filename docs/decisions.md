@@ -1,0 +1,21 @@
+# Decisions (ADR table)
+
+| # | Decision | Reason | Revisit if |
+|---|---|---|---|
+| 1 | Python + FastAPI backend (not Node/NestJS) | Existing Python skills; best OCR/PDF/pandas ecosystem. Assignment allows alternatives. | — |
+| 2 | PostgreSQL only (relational + FTS + pgvector) | One datastore; financial data is relational; satisfies keyword + semantic search without a separate vector DB. | >1M vectors |
+| 3 | Postgres-backed job queue (`SKIP LOCKED`), no Redis/RQ | One fewer service; RQ needs fork (poor on Windows); jobs table doubles as processing history. | Need >~100 jobs/s or cross-service queues: swap `JobQueue` impl for Redis/BullMQ |
+| 4 | LLM extracts, Python validates (Decimal) | LLMs are unreliable at arithmetic; deterministic rules are testable. | — |
+| 5 | Field-level evidence on every extracted value | Lets a human verify instead of trusting the model; supports "no invention". | — |
+| 6 | Page-range segmentation: one PDF may hold many invoices; process in page batches with per-batch checkpoint | The "~1000 pages" in the scenario implies many invoices per file. Retry resumes from checkpoint. | — |
+| 7 | No Alembic; `schema.sql` applied at DB init | 5-day scope; schema is contract-checked. | Schema must change on live data |
+| 8 | Gemini for extraction and embeddings (768-dim) | Existing integration; one vendor key. | — |
+| 9 | Synthetic labeled dataset (generated, with injected errors) plus a few realistic samples; disclosed as such | Hand-labeling is too slow for 5 days; gives exact ground truth. | — |
+| 10 | Tesseract in the Docker image | Avoids native OCR install on the dev machine. | — |
+| 11 | Duplicates are flagged, never blocked (non-unique indexes) | Humans decide; assignment says "flag for manual review". | — |
+| 12 | PDF↔PDF and PDF↔Excel cross-verification scheduled last (S7, stretch) | Named only in the scenario, not in Tasks 1–7. | Core slices finish early |
+| 13 | Job lease: 300 s timeout, 60 s heartbeat, `reap_expired` on every poll | A crashed worker must not strand a job in `running`. | Jobs legitimately run >5 min between heartbeats |
+| 14 | Money: round half-up to 4 dp, reject >= 1e14, in the model layer | One explicit rule instead of silent DB rounding. | Currencies needing >4 dp |
+| 15 | Currency format checked in model, membership checked by V019 | Unknown code should flag for review, not fail the extraction. | — |
+
+Add a row for every new dependency (rule 7 in AGENTS.md).
