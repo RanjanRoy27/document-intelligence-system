@@ -11,7 +11,7 @@
 `backend/app/services/{ingest,pipeline}.py`,
 `backend/app/processors/pdf_processor.py`, `backend/app/extraction/gemini_extractor.py`,
 `backend/app/queue/pg_queue.py`, `backend/app/worker.py`,
-`tests/unit/test_contracts.py`, `tests/integration/test_walking_skeleton.py`, `tests/integration/test_job_queue.py`, `tests/fixtures/sample_invoice.pdf`,
+`tests/unit/test_contracts.py`, `tests/unit/test_pdf_processor.py`, `tests/unit/test_extraction.py`, `tests/integration/test_walking_skeleton.py`, `tests/integration/test_job_queue.py`, `tests/fixtures/sample_invoice.pdf`,
 `tests/conftest.py`, `.gitattributes`, `CURRENT_STATE.md`, `docs/ai_usage.md`, `docs/decisions.md` (append dependency rows only, nothing else).
 Do not edit contract files (`contracts.py`, `schema.sql`, `docs/*.yaml`); if one is wrong, stop and ask.
 
