@@ -1,9 +1,10 @@
 # AI-assisted development log (deliverable D9)
 
-Disclosure: Contracts and slice specs were drafted with Claude acting as architect/reviewer and reviewed by the author. Code was implemented by `<coding agent name/version>` one slice at a time from those specs. The evaluation dataset is synthetic (see decisions.md #9). Runtime LLM: Gemini (`<model>`), prompts in `prompts/`.
+Disclosure: Contracts and slice specs were drafted with Claude acting as architect/reviewer and reviewed by the author. Code was implemented by Codex (version not recorded) one slice at a time from those specs. The evaluation dataset is synthetic (see decisions.md #9). Runtime LLM: Gemini (gemini-3.8-flash), prompts in `prompts/`.
 
 Fill one row per slice as you finish it (not on Day 5).
 
 | Date | Slice | Tool | Prompt (path or paste) | What I changed or rejected by hand |
-|---|---|---|---|---|
-| | | | | |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-13 | S0 Step 2 — PDF processor and Gemini extraction | Codex (version not recorded) | Implementation prompt from ChatGPT conversation | Reviewed implementation, tests, and scope; recorded the live Gemini test result. |
+| 2026-12-14 | S0 Step 3A — PostgreSQL job queue | Codex (version not recorded) | Implementation prompt from ChatGPT conversation | Reviewed queue ownership, lease handling, concurrency, and integration tests. |
