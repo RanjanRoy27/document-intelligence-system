@@ -2,8 +2,13 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
+from sqlalchemy import text
+
+from backend.app.db import engine
 from backend.app.schemas.contracts import ExtractionResult, Extractor, PageContent, Processor
+from backend.app.services.persistence import persist_results
 
 
 @dataclass(frozen=True)
@@ -17,6 +22,16 @@ class DocumentPipeline:
         self.processor = processor
         self.extractor = extractor
 
-    def run(self, path: Path) -> PipelineResult:
-        pages = self.processor.process(path)
-        return PipelineResult(pages=pages, extraction=self.extractor.extract(pages))
+    def run(self, document_id: UUID) -> PipelineResult:
+        with engine.connect() as connection:
+            storage_path = connection.execute(
+                text("SELECT storage_path FROM documents WHERE id = :document_id"),
+                {"document_id": document_id},
+            ).scalar_one_or_none()
+        if storage_path is None:
+            raise LookupError(f"document {document_id} does not exist")
+
+        pages = self.processor.process(Path(storage_path))
+        extraction = self.extractor.extract(pages)
+        persist_results(document_id, pages, extraction)
+        return PipelineResult(pages=pages, extraction=extraction)

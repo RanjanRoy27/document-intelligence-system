@@ -1,0 +1,180 @@
+"""Transactional persistence for processed pages and extracted invoices."""
+
+import json
+from uuid import UUID
+
+from sqlalchemy import Connection, text
+
+from backend.app.db import engine
+from backend.app.schemas.contracts import ExtractionResult, PageContent
+
+
+def persist_results(
+    document_id: UUID,
+    pages: list[PageContent],
+    extraction: ExtractionResult,
+) -> None:
+    """Replace persisted result rows for a run in one database transaction."""
+    with engine.begin() as connection:
+        _upsert_pages(connection, document_id, pages)
+        _upsert_invoices(connection, document_id, extraction)
+
+
+def _upsert_pages(
+    connection: Connection,
+    document_id: UUID,
+    pages: list[PageContent],
+) -> None:
+    page_numbers = [page.page_number for page in pages]
+    for page in pages:
+        connection.execute(
+            text(
+                "INSERT INTO document_pages "
+                "(document_id, page_number, method, sheet_name, row_start, row_end, text, warnings) "
+                "VALUES (:document_id, :page_number, :method, :sheet_name, :row_start, :row_end, "
+                ":page_text, :warnings) "
+                "ON CONFLICT (document_id, page_number) DO UPDATE SET "
+                "method = EXCLUDED.method, sheet_name = EXCLUDED.sheet_name, "
+                "row_start = EXCLUDED.row_start, row_end = EXCLUDED.row_end, "
+                "text = EXCLUDED.text, warnings = EXCLUDED.warnings"
+            ),
+            {
+                "document_id": document_id,
+                "page_number": page.page_number,
+                "method": page.method.value,
+                "sheet_name": page.sheet_name,
+                "row_start": page.row_start,
+                "row_end": page.row_end,
+                "page_text": page.text,
+                "warnings": page.warnings,
+            },
+        )
+    if page_numbers:
+        connection.execute(
+            text(
+                "DELETE FROM document_pages "
+                "WHERE document_id = :document_id AND page_number <> ALL(:page_numbers)"
+            ),
+            {"document_id": document_id, "page_numbers": page_numbers},
+        )
+    else:
+        connection.execute(
+            text("DELETE FROM document_pages WHERE document_id = :document_id"),
+            {"document_id": document_id},
+        )
+
+
+def _upsert_invoices(
+    connection: Connection,
+    document_id: UUID,
+    extraction: ExtractionResult,
+) -> None:
+    for sequence, invoice in enumerate(extraction.invoices, start=1):
+        search_text = _build_search_text(invoice)
+        evidence = json.dumps(
+            [item.model_dump(mode="json") for item in invoice.evidence],
+            ensure_ascii=False,
+        )
+        row = connection.execute(
+            text(
+                "INSERT INTO invoices "
+                "(document_id, seq, invoice_number, invoice_date, supplier_name, customer_name, "
+                "subtotal, tax, total, currency, evidence, uncertain_fields, page_start, page_end, "
+                "status, needs_review, prompt_version, model, search_text, embedding) "
+                "VALUES (:document_id, :seq, :invoice_number, :invoice_date, :supplier_name, "
+                ":customer_name, :subtotal, :tax, :total, :currency, CAST(:evidence AS JSONB), "
+                ":uncertain_fields, :page_start, :page_end, 'extracted', FALSE, :prompt_version, "
+                ":model, :search_text, NULL) "
+                "ON CONFLICT (document_id, seq) DO UPDATE SET "
+                "invoice_number = EXCLUDED.invoice_number, invoice_date = EXCLUDED.invoice_date, "
+                "supplier_name = EXCLUDED.supplier_name, customer_name = EXCLUDED.customer_name, "
+                "subtotal = EXCLUDED.subtotal, tax = EXCLUDED.tax, total = EXCLUDED.total, "
+                "currency = EXCLUDED.currency, evidence = EXCLUDED.evidence, "
+                "uncertain_fields = EXCLUDED.uncertain_fields, page_start = EXCLUDED.page_start, "
+                "page_end = EXCLUDED.page_end, status = 'extracted', needs_review = FALSE, "
+                "prompt_version = EXCLUDED.prompt_version, model = EXCLUDED.model, "
+                "search_text = EXCLUDED.search_text, embedding = NULL, updated_at = now() "
+                "RETURNING id"
+            ),
+            {
+                "document_id": document_id,
+                "seq": sequence,
+                "invoice_number": invoice.invoice_number,
+                "invoice_date": invoice.invoice_date,
+                "supplier_name": invoice.supplier_name,
+                "customer_name": invoice.customer_name,
+                "subtotal": invoice.subtotal,
+                "tax": invoice.tax,
+                "total": invoice.total,
+                "currency": invoice.currency,
+                "evidence": evidence,
+                "uncertain_fields": invoice.uncertain_fields,
+                "page_start": invoice.page_start,
+                "page_end": invoice.page_end,
+                "prompt_version": extraction.prompt_version,
+                "model": extraction.model,
+                "search_text": search_text,
+            },
+        ).scalar_one()
+
+        line_numbers = [item.line_no for item in invoice.line_items]
+        if line_numbers:
+            connection.execute(
+                text(
+                    "DELETE FROM invoice_line_items "
+                    "WHERE invoice_id = :invoice_id AND line_no <> ALL(:line_numbers)"
+                ),
+                {"invoice_id": row, "line_numbers": line_numbers},
+            )
+        else:
+            connection.execute(
+                text("DELETE FROM invoice_line_items WHERE invoice_id = :invoice_id"),
+                {"invoice_id": row},
+            )
+
+        for item in invoice.line_items:
+            connection.execute(
+                text(
+                    "INSERT INTO invoice_line_items "
+                    "(invoice_id, line_no, description, quantity, unit_price, amount) "
+                    "VALUES (:invoice_id, :line_no, :description, :quantity, :unit_price, :amount) "
+                    "ON CONFLICT (invoice_id, line_no) DO UPDATE SET "
+                    "description = EXCLUDED.description, quantity = EXCLUDED.quantity, "
+                    "unit_price = EXCLUDED.unit_price, amount = EXCLUDED.amount"
+                ),
+                {
+                    "invoice_id": row,
+                    "line_no": item.line_no,
+                    "description": item.description,
+                    "quantity": item.quantity,
+                    "unit_price": item.unit_price,
+                    "amount": item.amount,
+                },
+            )
+
+    current_sequences = list(range(1, len(extraction.invoices) + 1))
+    if current_sequences:
+        connection.execute(
+            text(
+                "DELETE FROM invoices "
+                "WHERE document_id = :document_id AND seq <> ALL(:sequences)"
+            ),
+            {"document_id": document_id, "sequences": current_sequences},
+        )
+    else:
+        connection.execute(
+            text("DELETE FROM invoices WHERE document_id = :document_id"),
+            {"document_id": document_id},
+        )
+
+
+def _build_search_text(invoice) -> str:
+    values = [
+        invoice.invoice_number,
+        invoice.supplier_name,
+        invoice.customer_name,
+        invoice.currency,
+        *(str(value) for value in (invoice.subtotal, invoice.tax, invoice.total) if value is not None),
+        *(item.description for item in invoice.line_items),
+    ]
+    return " ".join(value.strip() for value in values if value and value.strip())
