@@ -143,9 +143,22 @@ class DocumentWorker:
                 return
 
             # A lease may expire just after this heartbeat; persistence is idempotent,
-            # so that small race is safe when the lease is checked again at completion.
+            # and the persistence transaction fences ownership with a row lock.
             try:
-                self.pipeline.persist_result(job.document_id, result)
+                self.pipeline.persist_result(
+                    job.document_id,
+                    result,
+                    job_id=job.id,
+                    worker_id=self.worker_id,
+                )
+            except LeaseLostError:
+                lease_lost.set()
+                logger.warning(
+                    "Persistence fence found lease lost job_id=%s worker_id=%s",
+                    job.id,
+                    self.worker_id,
+                )
+                return
             except Exception as exc:
                 _log_redacted_exception(
                     "Result persistence failed",

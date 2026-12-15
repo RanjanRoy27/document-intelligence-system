@@ -36,8 +36,20 @@ class DocumentPipeline:
         return PipelineResult(pages=pages, extraction=extraction)
 
     @staticmethod
-    def persist_result(document_id: UUID, result: PipelineResult) -> None:
-        persist_results(document_id, result.pages, result.extraction)
+    def persist_result(
+        document_id: UUID,
+        result: PipelineResult,
+        *,
+        job_id: UUID | None = None,
+        worker_id: str | None = None,
+    ) -> None:
+        persist_results(
+            document_id,
+            result.pages,
+            result.extraction,
+            job_id=job_id,
+            worker_id=worker_id,
+        )
 
     def run(self, document_id: UUID) -> PipelineResult:
         result = self.extract_document(document_id)

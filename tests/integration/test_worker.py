@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import threading
 import time
@@ -18,10 +19,11 @@ from backend.app.schemas.contracts import (
     ExtractedInvoice,
     FieldEvidence,
     LineItem,
+    LeaseLostError,
     PageContent,
 )
 from backend.app.services import persistence, pipeline
-from backend.app.services.pipeline import DocumentPipeline
+from backend.app.services.pipeline import DocumentPipeline, PipelineResult
 from backend.app.processors.pdf_processor import PdfProcessor
 from backend.app.worker import DocumentWorker
 
@@ -212,6 +214,27 @@ def _worker_doc(postgres_connection, monkeypatch, storage_path: str):
     monkeypatch.setattr(pipeline, "engine", postgres_connection)
     monkeypatch.setattr(persistence, "engine", postgres_connection)
     return _create_document(postgres_connection, storage_path)
+
+
+def _wait_for_advisory_waiter(
+    postgres_connection, lock_class: int, lock_object: int, timeout_seconds: float = 5
+) -> bool:
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        with postgres_connection.connect() as connection:
+            waiting = connection.execute(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks "
+                    "WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2 "
+                    "AND classid = CAST(:lock_class AS oid) "
+                    "AND objid = CAST(:lock_object AS oid))"
+                ),
+                {"lock_class": lock_class, "lock_object": lock_object},
+            ).scalar_one()
+        if waiting:
+            return True
+        threading.Event().wait(0.01)
+    return False
 
 
 def test_pipeline_processes_document_uuid_and_replaces_persisted_results(
@@ -518,6 +541,188 @@ def test_lease_lost_during_extraction_prevents_persistence(
     assert state["status"] == "running"
     assert state["locked_by"] == "worker-new"
     assert document == "processing"
+
+
+def test_stale_persistence_racing_new_claim_is_fenced_by_postgres(
+    queue, postgres_connection, monkeypatch
+):
+    document_id = _worker_doc(postgres_connection, monkeypatch, "/tmp/stale-race.pdf")
+    old_job = _claim_document(queue, postgres_connection, document_id, "worker-old")
+    with postgres_connection.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE processing_jobs SET locked_at = now() - interval '10 minutes' "
+                "WHERE id = :job_id"
+            ),
+            {"job_id": old_job.id},
+        )
+    assert queue.reap_expired() == 1
+
+    result = PipelineResult(
+        pages=[PageContent(page_number=1, text="stale page", method=ExtractionMethod.DIGITAL)],
+        extraction=_extraction(
+            lines=[LineItem(line_no=1, description="stale item", amount=Decimal("11.50"))]
+        ),
+    )
+    worker = _worker(queue, _Extractor(result.extraction), "worker-old")
+    barrier = threading.Barrier(3)
+
+    def claim_with_new_owner():
+        barrier.wait(timeout=3)
+        return queue.claim("worker-new")
+
+    def stale_persist():
+        barrier.wait(timeout=3)
+        try:
+            worker.pipeline.persist_result(
+                document_id,
+                result,
+                job_id=old_job.id,
+                worker_id="worker-old",
+            )
+        except LeaseLostError as exc:
+            return exc
+        return None
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        claim_future = executor.submit(claim_with_new_owner)
+        persist_future = executor.submit(stale_persist)
+        barrier.wait(timeout=3)
+        new_job = claim_future.result(timeout=5)
+        persist_error = persist_future.result(timeout=5)
+
+    assert new_job is not None and new_job.id == old_job.id
+    assert isinstance(persist_error, LeaseLostError)
+    assert _result_counts(postgres_connection, document_id) == (0, 0, 0)
+    state, document, _ = _queue_state(postgres_connection, old_job.id, document_id)
+    assert state["status"] == "running"
+    assert state["locked_by"] == "worker-new"
+    assert document == "processing"
+
+
+def test_reaper_cannot_overtake_locked_result_persistence(
+    queue, postgres_connection, monkeypatch
+):
+    document_id = _worker_doc(postgres_connection, monkeypatch, "/tmp/locked-persist.pdf")
+    job = _claim_document(queue, postgres_connection, document_id, "worker-lock-holder")
+    with postgres_connection.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE processing_jobs SET locked_at = now() - interval '10 minutes' "
+                "WHERE id = :job_id"
+            ),
+            {"job_id": job.id},
+        )
+
+    lock_class = 921337
+    lock_object = 1111337
+    lock_holder = postgres_connection.connect()
+    lock_holder.execute(
+        text("SELECT pg_advisory_lock(:lock_class, :lock_object)"),
+        {"lock_class": lock_class, "lock_object": lock_object},
+    )
+    lock_holder.commit()
+
+    with postgres_connection.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE FUNCTION pause_result_page_insert() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                "BEGIN "
+                "PERFORM pg_advisory_lock(921337, 1111337); "
+                "PERFORM pg_advisory_unlock(921337, 1111337); "
+                "RETURN NEW; "
+                "END; $$"
+            )
+        )
+        connection.execute(
+            text(
+                "CREATE TRIGGER pause_result_page_insert BEFORE INSERT ON document_pages "
+                "FOR EACH ROW EXECUTE FUNCTION pause_result_page_insert()"
+            )
+        )
+
+    result = PipelineResult(
+        pages=[
+            PageContent(page_number=1, text="persisted page", method=ExtractionMethod.DIGITAL)
+        ],
+        extraction=_extraction(
+            lines=[LineItem(line_no=1, description="Persisted item", amount=Decimal("11.50"))]
+        ),
+    )
+    worker = _worker(queue, _Extractor(result.extraction), "worker-lock-holder")
+    persistence_started = threading.Event()
+    persistence_finished = threading.Event()
+    persistence_error = []
+
+    def persist_while_paused():
+        persistence_started.set()
+        try:
+            worker.pipeline.persist_result(
+                document_id,
+                result,
+                job_id=job.id,
+                worker_id="worker-lock-holder",
+            )
+        except Exception as exc:
+            persistence_error.append(exc)
+        finally:
+            persistence_finished.set()
+
+    persistence_thread = threading.Thread(target=persist_while_paused)
+    persistence_thread.start()
+    try:
+        assert persistence_started.wait(timeout=3)
+        assert _wait_for_advisory_waiter(postgres_connection, lock_class, lock_object)
+
+        # The persistence statement is paused in its trigger after taking the job-row lock.
+        assert queue.reap_expired() == 0
+        held_state, held_document, held_events = _queue_state(
+            postgres_connection, job.id, document_id
+        )
+        assert held_state["status"] == "running"
+        assert held_state["locked_by"] == "worker-lock-holder"
+        assert held_document == "processing"
+        assert held_events == ["job_queued", "job_started"]
+        assert _result_counts(postgres_connection, document_id) == (0, 0, 0)
+
+        lock_holder.execute(
+            text("SELECT pg_advisory_unlock(:lock_class, :lock_object)"),
+            {"lock_class": lock_class, "lock_object": lock_object},
+        )
+        lock_holder.commit()
+        assert persistence_finished.wait(timeout=5)
+        persistence_thread.join(timeout=5)
+        assert not persistence_thread.is_alive()
+        assert persistence_error == []
+
+        assert _result_counts(postgres_connection, document_id) == (1, 1, 1)
+        assert queue.reap_expired() == 1
+    finally:
+        if not lock_holder.closed:
+            try:
+                lock_holder.execute(
+                    text("SELECT pg_advisory_unlock(:lock_class, :lock_object)"),
+                    {"lock_class": lock_class, "lock_object": lock_object},
+                )
+                lock_holder.commit()
+            finally:
+                lock_holder.close()
+        if persistence_thread.is_alive():
+            persistence_thread.join(timeout=5)
+        with postgres_connection.begin() as connection:
+            connection.execute(
+                text("DROP TRIGGER IF EXISTS pause_result_page_insert ON document_pages")
+            )
+            connection.execute(text("DROP FUNCTION IF EXISTS pause_result_page_insert()"))
+
+    final_job, final_document, events = _queue_state(postgres_connection, job.id, document_id)
+    assert final_job["status"] == "queued"
+    assert final_job["attempts"] == 1
+    assert final_job["locked_by"] is None
+    assert final_job["locked_at"] is None
+    assert final_document == "queued"
+    assert events[-1] == "job_lease_expired"
+    assert _result_counts(postgres_connection, document_id) == (1, 1, 1)
 
 
 def test_heartbeat_thread_refreshes_lease_during_slow_extraction(

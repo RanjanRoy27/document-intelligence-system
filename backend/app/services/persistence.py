@@ -6,16 +6,40 @@ from uuid import UUID
 from sqlalchemy import Connection, text
 
 from backend.app.db import engine
-from backend.app.schemas.contracts import ExtractionResult, PageContent
+from backend.app.schemas.contracts import ExtractionResult, LeaseLostError, PageContent
 
 
 def persist_results(
     document_id: UUID,
     pages: list[PageContent],
     extraction: ExtractionResult,
+    *,
+    job_id: UUID | None = None,
+    worker_id: str | None = None,
 ) -> None:
-    """Replace persisted result rows for a run in one database transaction."""
+    """Replace result rows atomically, optionally fenced by the owning queue row.
+
+    When job ownership is supplied, its row lock is held through commit. Lease
+    recovery and a subsequent claim therefore cannot overtake this persistence.
+    """
+    if (job_id is None) != (worker_id is None):
+        raise ValueError("job_id and worker_id must be supplied together")
+
     with engine.begin() as connection:
+        if job_id is not None and worker_id is not None:
+            owns_job = connection.execute(
+                text(
+                    "SELECT id FROM processing_jobs "
+                    "WHERE id = :job_id AND status = 'running' AND locked_by = :worker_id "
+                    "FOR UPDATE"
+                ),
+                {"job_id": job_id, "worker_id": worker_id},
+            ).scalar_one_or_none()
+            if owns_job is None:
+                raise LeaseLostError(
+                    f"worker {worker_id!r} no longer owns job {job_id}"
+                )
+
         _upsert_pages(connection, document_id, pages)
         _upsert_invoices(connection, document_id, extraction)
 
