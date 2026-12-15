@@ -22,7 +22,7 @@ class DocumentPipeline:
         self.processor = processor
         self.extractor = extractor
 
-    def run(self, document_id: UUID) -> PipelineResult:
+    def extract_document(self, document_id: UUID) -> PipelineResult:
         with engine.connect() as connection:
             storage_path = connection.execute(
                 text("SELECT storage_path FROM documents WHERE id = :document_id"),
@@ -33,5 +33,13 @@ class DocumentPipeline:
 
         pages = self.processor.process(Path(storage_path))
         extraction = self.extractor.extract(pages)
-        persist_results(document_id, pages, extraction)
         return PipelineResult(pages=pages, extraction=extraction)
+
+    @staticmethod
+    def persist_result(document_id: UUID, result: PipelineResult) -> None:
+        persist_results(document_id, result.pages, result.extraction)
+
+    def run(self, document_id: UUID) -> PipelineResult:
+        result = self.extract_document(document_id)
+        self.persist_result(document_id, result)
+        return result

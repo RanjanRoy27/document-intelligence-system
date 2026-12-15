@@ -1,6 +1,8 @@
 """Gemini structured invoice extraction with Pydantic validation."""
 
 from pathlib import Path
+import logging
+import time
 from typing import Any
 
 from google import genai
@@ -8,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from backend.app.config import settings
 from backend.app.schemas.contracts import ExtractionResult, PageContent
+
+logger = logging.getLogger(__name__)
 
 PROMPT_VERSION = "invoice-extraction-v1"
 PROMPT_PATH = Path(__file__).resolve().parents[3] / "prompts" / "invoice_extraction.md"
@@ -85,9 +89,12 @@ class GeminiExtractor:
         if client is not None:
             self.client = client
         elif api_key:
-            self.client = genai.Client(api_key=api_key)
+            self.client = genai.Client(
+                api_key=api_key,
+                http_options={"retry_options": {"attempts": 1}},
+            )
         else:
-            self.client = genai.Client()
+            self.client = genai.Client(http_options={"retry_options": {"attempts": 1}})
         self.prompt = prompt if prompt is not None else PROMPT_PATH.read_text(encoding="utf-8")
 
     def extract(self, pages: list[PageContent]) -> ExtractionResult:
@@ -106,15 +113,38 @@ class GeminiExtractor:
                     "\n\nYour previous response did not satisfy the requested JSON schema. "
                     "Return corrected JSON only."
                 )
-            response = self.client.interactions.create(
-                model=self.model,
-                input=request_text,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": RESPONSE_SCHEMA,
-                },
-            )
+            call_started = time.monotonic()
+            try:
+                response = self.client.interactions.create(
+                    model=self.model,
+                    input=request_text,
+                    response_format={
+                        "type": "text",
+                        "mime_type": "application/json",
+                        "schema": RESPONSE_SCHEMA,
+                    },
+                    timeout=settings.gemini_timeout_seconds,
+                )
+            except Exception as exc:
+                elapsed = time.monotonic() - call_started
+                logger.error(
+                    "Gemini call failed model=%s elapsed_seconds=%.3f error_type=%s",
+                    self.model,
+                    elapsed,
+                    type(exc).__name__,
+                    exc_info=(
+                        RuntimeError,
+                        RuntimeError(f"{type(exc).__name__}; error details redacted"),
+                        exc.__traceback__,
+                    ),
+                )
+                raise
+            else:
+                logger.info(
+                    "Gemini call completed model=%s elapsed_seconds=%.3f",
+                    self.model,
+                    time.monotonic() - call_started,
+                )
             try:
                 payload = _InvoicePayload.model_validate_json(response.output_text)
                 result = ExtractionResult(

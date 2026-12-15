@@ -1,11 +1,17 @@
 import json
 import os
+import threading
+import time
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
+from google import genai
+from google.genai import _interactions as genai_interactions
 import pytest
 
+from backend.app.extraction import gemini_extractor as gemini_extractor_module
 from backend.app.extraction.gemini_extractor import GeminiExtractor
 from backend.app.schemas.contracts import ExtractionMethod, PageContent
 
@@ -17,9 +23,11 @@ class FakeInteractions:
     def __init__(self, responses: list[str]) -> None:
         self._responses = iter(responses)
         self.calls = 0
+        self.call_kwargs: list[dict[str, object]] = []
 
     def create(self, **kwargs: object) -> SimpleNamespace:
         self.calls += 1
+        self.call_kwargs.append(kwargs)
         return SimpleNamespace(output_text=next(self._responses))
 
 
@@ -114,6 +122,77 @@ def test_extra_field_inside_invoice_twice_raises_after_two_calls() -> None:
         extractor.extract([sample_page()])
 
     assert client.interactions.calls == 2
+
+
+def test_gemini_call_uses_configured_timeout(monkeypatch) -> None:
+    monkeypatch.setattr(
+        gemini_extractor_module,
+        "settings",
+        SimpleNamespace(gemini_timeout_seconds=7.5),
+    )
+    extractor, client = make_extractor([valid_result_json()])
+
+    extractor.extract([sample_page()])
+
+    assert client.interactions.call_kwargs[0]["timeout"] == 7.5
+
+
+def test_gemini_sdk_timeout_bounds_slow_local_http_call(monkeypatch) -> None:
+    response_started = threading.Event()
+
+    class QuietThreadingHTTPServer(ThreadingHTTPServer):
+        def handle_error(self, _request, _client_address) -> None:
+            return
+
+    class SlowHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            response_started.set()
+            time.sleep(0.6)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"status":"completed"}')
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            return
+
+        def handle_error(self, _request, _client_address) -> None:
+            return
+
+    server = QuietThreadingHTTPServer(("127.0.0.1", 0), SlowHandler)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    client = genai.Client(
+        api_key="unit-test-key",
+        http_options={
+            "base_url": f"http://127.0.0.1:{server.server_port}",
+            "client_args": {"trust_env": False},
+            "retry_options": {"attempts": 1},
+        },
+    )
+    monkeypatch.setattr(
+        gemini_extractor_module,
+        "settings",
+        SimpleNamespace(gemini_timeout_seconds=0.1),
+    )
+    extractor = GeminiExtractor(client=client, model="unit-test-model", prompt="Extract.")
+    started = time.monotonic()
+
+    try:
+        with pytest.raises(genai_interactions.APITimeoutError):
+            extractor.extract([sample_page()])
+        elapsed = time.monotonic() - started
+        assert response_started.is_set()
+        assert elapsed < 0.5
+    finally:
+        client.close()
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=1)
 
 
 @pytest.mark.live

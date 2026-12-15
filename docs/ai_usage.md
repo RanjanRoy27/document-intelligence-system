@@ -8,3 +8,4 @@ Fill one row per slice as you finish it (not on Day 5).
 | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-13 | S0 Step 2 — PDF processor and Gemini extraction | Codex (version not recorded) | Implementation prompt from ChatGPT conversation | Reviewed implementation, tests, and scope; recorded the live Gemini test result. |
 | 2026-12-14 | S0 Step 3A — PostgreSQL job queue | Codex (version not recorded) | Implementation prompt from ChatGPT conversation | Reviewed queue ownership, lease handling, concurrency, and integration tests. |
+| 2026-12-15 | S0 Step 3B-2 — background worker | Codex (version not recorded) | Implementation prompt from ChatGPT conversation | Reviewed heartbeat ownership checks, lease-loss persistence guard, timeout behavior, and real-Postgres worker tests. |

@@ -3,9 +3,12 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+import threading
+import time
 from uuid import uuid4
 
 import pytest
+import pymupdf
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -19,6 +22,8 @@ from backend.app.schemas.contracts import (
 )
 from backend.app.services import persistence, pipeline
 from backend.app.services.pipeline import DocumentPipeline
+from backend.app.processors.pdf_processor import PdfProcessor
+from backend.app.worker import DocumentWorker
 
 
 def _create_document(postgres_connection, storage_path: str = "/tmp/invoice.pdf"):
@@ -118,6 +123,95 @@ def _rows(postgres_connection, document_id):
             {"document_id": document_id},
         ).mappings().all()
     return pages, invoices, line_items
+
+
+def _queue_state(postgres_connection, job_id, document_id):
+    with postgres_connection.connect() as connection:
+        job = connection.execute(
+            text("SELECT * FROM processing_jobs WHERE id = :job_id"),
+            {"job_id": job_id},
+        ).mappings().one()
+        document = connection.execute(
+            text("SELECT status FROM documents WHERE id = :document_id"),
+            {"document_id": document_id},
+        ).scalar_one()
+        events = connection.execute(
+            text(
+                "SELECT event FROM processing_events WHERE job_id = :job_id ORDER BY id"
+            ),
+            {"job_id": job_id},
+        ).scalars().all()
+    return job, document, events
+
+
+def _two_page_pdf(path: Path) -> Path:
+    document = pymupdf.open()
+    first = document.new_page()
+    first.insert_text((72, 72), "Synthetic invoice page one")
+    second = document.new_page()
+    second.insert_text((72, 72), "Synthetic invoice page two")
+    document.save(path)
+    document.close()
+    return path
+
+
+def _worker(queue, extractor, worker_id: str, heartbeat_seconds: float = 60.0):
+    return DocumentWorker(
+        queue=queue,
+        pipeline=DocumentPipeline(PdfProcessor(), extractor),
+        worker_id=worker_id,
+        heartbeat_seconds=heartbeat_seconds,
+    )
+
+
+def _claim_document(
+    queue, postgres_connection, document_id, worker_id: str, *, max_attempts: int = 3
+):
+    job_id = queue.enqueue(document_id)
+    with postgres_connection.begin() as connection:
+        connection.execute(
+            text("UPDATE processing_jobs SET max_attempts = :maximum WHERE id = :job_id"),
+            {"maximum": max_attempts, "job_id": job_id},
+        )
+    job = queue.claim(worker_id)
+    assert job is not None and job.id == job_id
+    return job
+
+
+def _result_counts(postgres_connection, document_id):
+    with postgres_connection.connect() as connection:
+        return tuple(
+            connection.execute(
+                text(f"SELECT COUNT(*) FROM {table} WHERE document_id = :document_id")
+                if table != "invoice_line_items"
+                else text(
+                    "SELECT COUNT(*) FROM invoice_line_items li "
+                    "JOIN invoices i ON i.id = li.invoice_id "
+                    "WHERE i.document_id = :document_id"
+                ),
+                {"document_id": document_id},
+            ).scalar_one()
+            for table in ("document_pages", "invoices", "invoice_line_items")
+        )
+
+
+class _BlockingExtractor:
+    def __init__(self, result: ExtractionResult):
+        self.result = result
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def extract(self, pages):
+        self.started.set()
+        if not self.release.wait(timeout=5):
+            raise TimeoutError("test extractor was not released")
+        return self.result
+
+
+def _worker_doc(postgres_connection, monkeypatch, storage_path: str):
+    monkeypatch.setattr(pipeline, "engine", postgres_connection)
+    monkeypatch.setattr(persistence, "engine", postgres_connection)
+    return _create_document(postgres_connection, storage_path)
 
 
 def test_pipeline_processes_document_uuid_and_replaces_persisted_results(
@@ -285,3 +379,189 @@ def test_invoice_persistence_removes_sequences_missing_from_rerun(
     persistence.persist_results(document_id, [], result_with_invoice_count(0))
     _, invoices, _ = _rows(postgres_connection, document_id)
     assert invoices == []
+
+
+def test_worker_processes_two_page_pdf_to_success(queue, postgres_connection, monkeypatch, tmp_path):
+    pdf_path = _two_page_pdf(tmp_path / "synthetic-two-page.pdf")
+    document_id = _worker_doc(postgres_connection, monkeypatch, str(pdf_path))
+    extractor = _Extractor(
+        _extraction(lines=[LineItem(line_no=1, description="Synthetic item", amount=Decimal("11.50"))])
+    )
+    job = _claim_document(queue, postgres_connection, document_id, "worker-success")
+
+    _worker(queue, extractor, "worker-success").process_claimed_job(job)
+
+    state, document, events = _queue_state(postgres_connection, job.id, document_id)
+    assert state["status"] == "succeeded"
+    assert document == "processed"
+    assert events == ["job_queued", "job_started", "job_succeeded"]
+    assert _result_counts(postgres_connection, document_id) == (2, 1, 1)
+
+
+def test_worker_reprocessing_same_document_does_not_duplicate_invoices_or_lines(
+    queue, postgres_connection, monkeypatch, tmp_path
+):
+    pdf_path = _two_page_pdf(tmp_path / "rerun-two-page.pdf")
+    document_id = _worker_doc(postgres_connection, monkeypatch, str(pdf_path))
+    extractor = _Extractor(
+        _extraction(lines=[LineItem(line_no=1, description="Synthetic item", amount=Decimal("11.50"))])
+    )
+    worker = _worker(queue, extractor, "worker-rerun")
+
+    first_job = _claim_document(queue, postgres_connection, document_id, "worker-rerun")
+    worker.process_claimed_job(first_job)
+    assert _result_counts(postgres_connection, document_id) == (2, 1, 1)
+
+    second_job = _claim_document(queue, postgres_connection, document_id, "worker-rerun")
+    worker.process_claimed_job(second_job)
+
+    assert _result_counts(postgres_connection, document_id) == (2, 1, 1)
+    _, invoices, line_items = _rows(postgres_connection, document_id)
+    assert [invoice["seq"] for invoice in invoices] == [1]
+    assert [item["line_no"] for item in line_items] == [1]
+
+
+def test_corrupt_file_fails_non_retryably_and_appends_event(
+    queue, postgres_connection, monkeypatch, tmp_path
+):
+    corrupt_path = tmp_path / "corrupt.pdf"
+    corrupt_path.write_bytes(b"not a pdf")
+    document_id = _worker_doc(postgres_connection, monkeypatch, str(corrupt_path))
+    job = _claim_document(queue, postgres_connection, document_id, "worker-corrupt")
+
+    _worker(queue, _Extractor(_extraction()), "worker-corrupt").process_claimed_job(job)
+
+    state, document, events = _queue_state(postgres_connection, job.id, document_id)
+    assert state["status"] == "failed"
+    assert state["error"] == "corrupt file"
+    assert state["attempts"] == 1
+    assert document == "failed"
+    assert events == ["job_queued", "job_started", "job_failed"]
+    assert _result_counts(postgres_connection, document_id) == (0, 0, 0)
+
+
+def test_extractor_failure_retries_until_max_attempts_then_fails(
+    queue, postgres_connection, monkeypatch, tmp_path
+):
+    pdf_path = _two_page_pdf(tmp_path / "retry-two-page.pdf")
+    document_id = _worker_doc(postgres_connection, monkeypatch, str(pdf_path))
+    worker = _worker(queue, _Extractor(RuntimeError("extractor unavailable")), "worker-retry")
+
+    first_job = _claim_document(
+        queue, postgres_connection, document_id, "worker-retry", max_attempts=2
+    )
+    worker.process_claimed_job(first_job)
+    state, document, events = _queue_state(postgres_connection, first_job.id, document_id)
+    assert state["status"] == "queued"
+    assert state["attempts"] == 1
+    assert document == "queued"
+    assert events[-1] == "job_retry_scheduled"
+    with postgres_connection.begin() as connection:
+        connection.execute(
+            text("UPDATE processing_jobs SET available_at = now() WHERE id = :job_id"),
+            {"job_id": first_job.id},
+        )
+
+    second_job = queue.claim("worker-retry")
+    assert second_job is not None and second_job.id == first_job.id
+    worker.process_claimed_job(second_job)
+
+    state, document, events = _queue_state(postgres_connection, first_job.id, document_id)
+    assert state["status"] == "failed"
+    assert state["attempts"] == 2
+    assert document == "failed"
+    assert events[-1] == "job_failed"
+    assert _result_counts(postgres_connection, document_id) == (0, 0, 0)
+
+
+def test_lease_lost_during_extraction_prevents_persistence(
+    queue, postgres_connection, monkeypatch, tmp_path
+):
+    pdf_path = _two_page_pdf(tmp_path / "lease-lost-two-page.pdf")
+    document_id = _worker_doc(postgres_connection, monkeypatch, str(pdf_path))
+    extractor = _BlockingExtractor(_extraction())
+    worker = _worker(queue, extractor, "worker-old", heartbeat_seconds=5)
+    job = _claim_document(queue, postgres_connection, document_id, "worker-old")
+    finished = threading.Event()
+
+    def run_job():
+        try:
+            worker.process_claimed_job(job)
+        finally:
+            finished.set()
+
+    thread = threading.Thread(target=run_job)
+    thread.start()
+    try:
+        assert extractor.started.wait(timeout=3)
+        before_counts = _result_counts(postgres_connection, document_id)
+        with postgres_connection.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE processing_jobs SET locked_at = now() - interval '10 minutes' "
+                    "WHERE id = :job_id"
+                ),
+                {"job_id": job.id},
+            )
+        assert queue.reap_expired() == 1
+        new_owner = queue.claim("worker-new")
+        assert new_owner is not None and new_owner.id == job.id
+        extractor.release.set()
+        assert finished.wait(timeout=5)
+    finally:
+        extractor.release.set()
+        thread.join(timeout=5)
+
+    assert not thread.is_alive()
+    assert _result_counts(postgres_connection, document_id) == before_counts == (0, 0, 0)
+    state, document, _ = _queue_state(postgres_connection, job.id, document_id)
+    assert state["status"] == "running"
+    assert state["locked_by"] == "worker-new"
+    assert document == "processing"
+
+
+def test_heartbeat_thread_refreshes_lease_during_slow_extraction(
+    queue, postgres_connection, monkeypatch, tmp_path
+):
+    pdf_path = _two_page_pdf(tmp_path / "heartbeat-two-page.pdf")
+    document_id = _worker_doc(postgres_connection, monkeypatch, str(pdf_path))
+    extractor = _BlockingExtractor(_extraction())
+    worker = _worker(queue, extractor, "worker-heartbeat", heartbeat_seconds=0.05)
+    job = _claim_document(queue, postgres_connection, document_id, "worker-heartbeat")
+    with postgres_connection.connect() as connection:
+        initial_locked_at = connection.execute(
+            text("SELECT locked_at FROM processing_jobs WHERE id = :job_id"),
+            {"job_id": job.id},
+        ).scalar_one()
+    finished = threading.Event()
+
+    def run_job():
+        try:
+            worker.process_claimed_job(job)
+        finally:
+            finished.set()
+
+    thread = threading.Thread(target=run_job)
+    thread.start()
+    try:
+        assert extractor.started.wait(timeout=3)
+        deadline = time.monotonic() + 2
+        refreshed_locked_at = initial_locked_at
+        while time.monotonic() < deadline and refreshed_locked_at <= initial_locked_at:
+            time.sleep(0.02)
+            with postgres_connection.connect() as connection:
+                refreshed_locked_at = connection.execute(
+                    text("SELECT locked_at FROM processing_jobs WHERE id = :job_id"),
+                    {"job_id": job.id},
+                ).scalar_one()
+        assert refreshed_locked_at > initial_locked_at
+        extractor.release.set()
+        assert finished.wait(timeout=5)
+    finally:
+        extractor.release.set()
+        thread.join(timeout=5)
+
+    assert not thread.is_alive()
+    state, document, _ = _queue_state(postgres_connection, job.id, document_id)
+    assert state["status"] == "succeeded"
+    assert document == "processed"

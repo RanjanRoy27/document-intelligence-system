@@ -41,6 +41,8 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-docsys}:${POSTGRES_PASSWORD:-docsys-local-only}@db:5432/${POSTGRES_DB:-docsys}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-120}
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-2}
       UPLOAD_DIR: /app/uploads
       MAX_FILE_SIZE_BYTES: ${MAX_FILE_SIZE_BYTES:-26214400}
     volumes:
