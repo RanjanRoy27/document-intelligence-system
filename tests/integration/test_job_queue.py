@@ -255,3 +255,35 @@ def test_transition_rolls_back_all_side_effects_if_event_append_fails(queue, pos
             connection.execute(text("DROP FUNCTION reject_success_event()"))
 
     assert _state(postgres_connection, job_id, document_id) == before
+
+
+def test_document_insert_and_enqueue_share_the_callers_transaction(
+    queue, postgres_connection
+):
+    document_id = uuid4()
+
+    with pytest.raises(RuntimeError, match="force transaction rollback"):
+        with postgres_connection.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO documents "
+                    "(id, filename, file_type, size_bytes, sha256, storage_path, status) "
+                    "VALUES (:id, 'atomic.pdf', 'pdf', 4, :sha256, '/tmp/atomic.pdf', 'queued')"
+                ),
+                {"id": document_id, "sha256": uuid4().hex + uuid4().hex[:32]},
+            )
+            queue.enqueue(document_id, connection=connection)
+            raise RuntimeError("force transaction rollback")
+
+    with postgres_connection.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM documents WHERE id = :id"), {"id": document_id}
+        ).scalar_one() == 0
+        assert connection.execute(
+            text("SELECT count(*) FROM processing_jobs WHERE document_id = :id"),
+            {"id": document_id},
+        ).scalar_one() == 0
+        assert connection.execute(
+            text("SELECT count(*) FROM processing_events WHERE document_id = :id"),
+            {"id": document_id},
+        ).scalar_one() == 0

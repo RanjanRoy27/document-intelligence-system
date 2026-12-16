@@ -4,7 +4,7 @@ import json
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from backend.app.db import engine as application_engine
 from backend.app.schemas.contracts import (
@@ -21,17 +21,26 @@ class PostgresJobQueue:
     def __init__(self, engine: Engine | None = None) -> None:
         self._engine = engine or application_engine
 
-    def enqueue(self, document_id: UUID) -> UUID:
-        with self._engine.begin() as connection:
-            job_id = connection.execute(
-                text(
-                    "INSERT INTO processing_jobs (document_id, status) "
-                    "VALUES (:document_id, 'queued') RETURNING id"
-                ),
-                {"document_id": document_id},
-            ).scalar_one()
-            self._set_document_status(connection, document_id, "queued")
-            self._append_event(connection, document_id, job_id, "job_queued", {})
+    def enqueue(
+        self, document_id: UUID, *, connection: Connection | None = None
+    ) -> UUID:
+        """Create a queued job, optionally inside a caller-owned transaction."""
+        if connection is not None:
+            return self._enqueue(connection, document_id)
+
+        with self._engine.begin() as owned_connection:
+            return self._enqueue(owned_connection, document_id)
+
+    def _enqueue(self, connection: Connection, document_id: UUID) -> UUID:
+        job_id = connection.execute(
+            text(
+                "INSERT INTO processing_jobs (document_id, status) "
+                "VALUES (:document_id, 'queued') RETURNING id"
+            ),
+            {"document_id": document_id},
+        ).scalar_one()
+        self._set_document_status(connection, document_id, "queued")
+        self._append_event(connection, document_id, job_id, "job_queued", {})
         return job_id
 
     def claim(self, worker_id: str) -> JobOut | None:

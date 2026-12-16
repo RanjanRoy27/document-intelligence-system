@@ -27,5 +27,6 @@
 | 22 | Pin `google-genai==3.9.0` | Official Google SDK for Gemini structured invoice extraction. | â€” |
 | 23 | Pin `PyMuPDF==2.2` | Read digital PDF text layers and page numbers. | â€” |
 | 24 | Pin `pytest==9.2.0` as the `test` extra | Run the project unit and integration tests without adding a production runtime dependency. | â€” |
+| 25 | Pin `python-multipart==0.0.34` | Parse FastAPI multipart file upload requests. | â€” |
 
 Add a row for every new dependency (rule 7 in AGENTS.md).
