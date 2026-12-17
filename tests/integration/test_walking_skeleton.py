@@ -221,6 +221,7 @@ def test_upload_valid_digital_pdf_returns_document_and_job(api_context):
     assert document.file_type.value == "pdf"
     assert document.status.value == "queued"
     assert document.filename == "invoice.pdf"
+    assert document.page_count == 1
     assert UUID(str(document.id))
     assert len(document.sha256) == 64
     stored_files = list(api_context.upload_dir.glob("*.pdf"))

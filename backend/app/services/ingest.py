@@ -84,8 +84,9 @@ def ingest_upload(upload: UploadFile, session: Session) -> UploadItemResult:
                 document_row = connection.execute(
                     text(
                         "INSERT INTO documents "
-                        "(id, filename, file_type, size_bytes, sha256, storage_path, status) "
-                        "VALUES (:id, :filename, 'pdf', :size_bytes, :sha256, :storage_path, 'queued') "
+                        "(id, filename, file_type, size_bytes, sha256, storage_path, page_count, status) "
+                        "VALUES (:id, :filename, 'pdf', :size_bytes, :sha256, :storage_path, "
+                        ":page_count, 'queued') "
                         "RETURNING id, filename, file_type, size_bytes, sha256, status, "
                         "reject_reason, duplicate_of, page_count, uploaded_at"
                     ),
@@ -95,6 +96,7 @@ def ingest_upload(upload: UploadFile, session: Session) -> UploadItemResult:
                         "size_bytes": size_bytes,
                         "sha256": digest.hexdigest(),
                         "storage_path": str(stored_path),
+                        "page_count": len(pages),
                     },
                 ).mappings().one()
                 job_id = PostgresJobQueue().enqueue(document_id, connection=connection)
