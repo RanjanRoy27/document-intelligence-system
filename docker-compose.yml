@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-docsys}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-docsys-local-only}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./backend/db/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
