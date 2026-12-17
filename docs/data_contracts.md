@@ -56,6 +56,11 @@ A zombie worker that lost its lease gets LeaseLostError on its next heartbeat/co
 ## Review policy
 `needs_review = any ValidationIssue with triggers_review`. Every `PATCH /invoices/{id}` appends one `invoice_corrections` row per changed field with source `user_correction`, re-runs all rules, rebuilds `search_text` + embedding, and sets status `corrected` if no review-triggering issue remains, else `needs_review`. Original evidence is retained and marked superseded for the changed field; without new source-document evidence, V018 still requires review.
 
+## OCR page quality and field uncertainty
+The following is the user-approved R5 policy dated 2026-12-17, not a reconstruction of the original historical requirement. OCR remains best-effort using the existing Tesseract path. Page quality uses the mean of valid word-level confidence scores on a 0–100 scale, with `OCR_LOW_CONFIDENCE_THRESHOLD=60`; unavailable confidence is recorded as unavailable, not high quality. Low-quality classifications produce page-level warnings carried by `PageContent.warnings` and persisted with the source document and page in `document_pages.warnings`. This policy adds no automatic retry or OCR-provider fallback.
+
+Field-level uncertainty remains in `ExtractedInvoice.uncertain_fields`. An OCR quality assessment may add a field only when that field's `FieldEvidence.page` points to a page classified as low quality. It must not infer fields or mark unrelated invoice fields uncertain. Extractor-reported uncertainty is preserved. V017 turns each listed field into a review-triggering issue; invoice-level `needs_review` follows the existing review policy above. A page warning alone is not a field-level V017 issue. No new database column or public API field is part of this policy.
+
 Existing Compose database volumes do not rerun initialization SQL. Apply the idempotent correction-provenance migration from the repository root in PowerShell:
 
 ```powershell

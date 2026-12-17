@@ -19,6 +19,7 @@ from backend.app.schemas.contracts import (
     InvoiceCorrectionRequest,
     PageContent,
 )
+from backend.app.validation.validator import InvoiceValidator
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -91,6 +92,47 @@ def test_legacy_correction_defaults_source_and_request_contract_stays_unchanged(
         InvoiceCorrectionRequest.model_validate(
             {"total": "13.30", "evidence": [{"field": "total", "source_snippet": "Total 13.30"}]}
         )
+
+
+def test_v017_accepts_extractor_reported_uncertainty_and_triggers_review() -> None:
+    invoice = ExtractedInvoice(uncertain_fields=["total"])
+
+    issues = InvoiceValidator().run(invoice, [])
+    uncertain_issue = next(issue for issue in issues if issue.rule_id == "V017")
+
+    assert uncertain_issue.field == "total"
+    assert uncertain_issue.triggers_review is True
+    assert InvoiceValidator.requires_review([uncertain_issue]) is True
+
+
+def test_v017_contract_allows_ocr_assessed_field_uncertainty() -> None:
+    page = PageContent(
+        page_number=2,
+        text="Total 12.30",
+        method=ExtractionMethod.OCR,
+        warnings=["low_ocr_quality"],
+    )
+    invoice = ExtractedInvoice(
+        total="12.30",
+        evidence=[
+            FieldEvidence(
+                field="total",
+                value="12.30",
+                source_snippet="Total 12.30",
+                page=page.page_number,
+            )
+        ],
+        uncertain_fields=["total"],
+    )
+
+    issues = InvoiceValidator().run(invoice, [])
+    uncertain_issue = next(issue for issue in issues if issue.rule_id == "V017")
+
+    assert page.warnings == ["low_ocr_quality"]
+    assert invoice.evidence[0].page == page.page_number
+    assert uncertain_issue.field == "total"
+    assert uncertain_issue.triggers_review is True
+    assert InvoiceValidator.requires_review([uncertain_issue]) is True
 
 
 def test_pdf_processor_reads_text_layer_and_numbers_pages(tmp_path: Path) -> None:
