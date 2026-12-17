@@ -18,8 +18,8 @@ Update at the end of every slice. Keep it short.
 
 ## In progress
 - S0 Docker/Gemini end-to-end verification remains incomplete.
-- Frontend implementation and the limited extraction evaluation are complete; README/architecture diagram and final AI disclosure updates remain.
-- Contract checker through S7 reports 26 passed, 1 failed, 0 pending. Fifteen due-slice proof files are missing, including S1-S7 slice specifications; S1-S5 remain intentionally unwritten.
+- Frontend, limited extraction evaluation, README, architecture diagram, test-results record, and AI disclosure are complete; the recorded walkthrough remains outstanding.
+- Contract checker through S7 reports 26 passed, 1 failed, 0 pending. Twelve due-proof files remain: the S1-S7 slice specifications, walkthrough link, security-limits test, large-PDF test, and two cross-verification tests. S1-S5 remain intentionally unwritten.
 
 ## Known issues / open questions
 - A live structured Gemini extraction test passed previously, taking approximately 80 seconds.
@@ -32,7 +32,7 @@ Update at the end of every slice. Keep it short.
 - OCR requires Tesseract and English trained data. The Docker image includes both; OCR was verified there against synthetic PDF, PNG, JPG, and TIFF files. Other OCR languages are not installed.
 
 ## Next
-- Complete README/architecture diagram and final AI disclosure updates. Do not reconstruct or write S1-S5 slice specifications.
+- Record a real walkthrough if continuing deliverables. Do not reconstruct or write S1-S5 slice specifications.
 - Revisit live Docker/Gemini end-to-end verification before Slice 3.
 - For Slice 3, improve provider reliability: distinguish transient 429/503 errors, implement exponential backoff with jitter, limit concurrent Gemini calls, and record request latency.
 
@@ -54,5 +54,5 @@ Update at the end of every slice. Keep it short.
 - Step 2 Docker validation/worker tests: 57 passed, including every V001-V019 pass/fail case and PostgreSQL persistence/review coverage.
 - API image build passed; the container loaded `docs/validation_rules.yaml` with PyYAML 6.0.4 and found all 19 rules.
 - Contract checker through S0: 27 passed, 0 failed, 1 pending.
-- Contract checker through S7: 26 passed, 1 failed, 0 pending. Traceability IDs, routes, and schemas pass; the due-proof check reports 15 missing files. Preserve historical S0 scope.
+- Contract checker through S7: 26 passed, 1 failed, 0 pending. Traceability IDs, routes, and schemas pass; the due-proof check reports 12 missing files. Preserve historical S0 scope.
 - R5 OCR quality tests and full Docker/PostgreSQL test suite passed: 139 passed, 1 deselected. Host `pytest` is unavailable; the complete pytest suite was run in the project container.

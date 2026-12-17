@@ -1,0 +1,50 @@
+Test and verification record
+============================
+
+Backend full suite
+------------------
+Command:
+  $env:TEST_DATABASE_URL = "postgresql+psycopg://docsys:docsys-local-only@localhost:5432/docsys"
+  .\.venv\Scripts\python.exe -m pytest -q
+Result:
+  137 passed, 4 skipped, 1 deselected in 25.59s
+The live Gemini pytest is deselected by project configuration; the four skips
+include host OCR-dependent cases.
+
+Frontend
+--------
+Command: Set-Location frontend; npm test
+Result: 1 test file passed; 6 tests passed.
+
+Command: Set-Location frontend; npm run build
+Result: TypeScript project build and Vite production build passed.
+
+Command: Set-Location frontend; npm run lint
+Result: exit 0; one react(set-state-in-effect) warning remains in App.tsx.
+
+Live extraction evaluation
+--------------------------
+The explicitly invoked evaluator used five synthetic text samples and the
+configured Gemini model (gemini-3.5-flash-lite). Results: 31/40 exact core
+fields (77.5%), 4/5 schema-valid documents (80%), 1/5 failures (20%), 9.3908 s
+mean extraction latency. This is extractor-only, not end-to-end.
+
+Live API smoke check
+--------------------
+With the rebuilt Compose API and database running:
+  GET /api/v1/documents?page=1&page_size=100  -> 200
+  GET /api/v1/invoices?page=1&page_size=100   -> 200
+  GET /api/v1/search?q=test&mode=keyword      -> 200
+  GET /api/v1/documents/{id}                  -> 200
+The React UI loaded live document rows in the browser.
+
+Contract and diff checks
+------------------------
+Command: python scripts/check_contracts.py --through S7
+Result: 26 passed, 1 failed, 0 pending. Route/schema checks and all 36
+traceability mappings passed. The due-proof check reports 12 missing files:
+the S1-S7 slice specifications, walkthrough link, security-limits test,
+large-PDF test, and two cross-verification tests.
+
+Command: git diff --check
+Result: passed.
