@@ -34,5 +34,6 @@
 | 29 | Pin `xlwt==1.3.0` as a test extra | Generate deterministic legacy XLS fixtures for processor tests. | â€” |
 | 30 | Pin `et-xmlfile==2.0.0` | Keep openpyxl's XML streaming dependency deterministic. | â€” |
 | 31 | Pin `PyYAML==6.0.4` | Safely load validation tolerances, severities, review flags, and the currency allow-list from the source-of-truth YAML. | - |
+| 32 | React + Vite + TypeScript frontend with Vitest and Testing Library | Implement the upload, progress, invoice review/correction, and search UI against the documented FastAPI routes; keep UI tests deterministic and local. | — |
 
 Add a row for every new dependency (rule 7 in AGENTS.md).

@@ -29,12 +29,12 @@ requirements:
   R13: {slices: [S0, S5], tests: [tests/integration/test_worker.py, tests/integration/test_job_queue.py, tests/integration/test_walking_skeleton.py]}
   R14: {slices: [S5],     tests: [tests/integration/test_walking_skeleton.py]}
   R15: {slices: [S5],     tests: [tests/integration/test_walking_skeleton.py]}
-  R16: {slices: [S6],     tests: [frontend/src/__tests__/upload.test.tsx]}
-  R17: {slices: [S6],     tests: [frontend/src/__tests__/progress.test.tsx]}
-  R18: {slices: [S6],     tests: [frontend/src/__tests__/invoice_review.test.tsx]}
-  R19: {slices: [S6],     tests: [frontend/src/__tests__/invoice_review.test.tsx]}
-  R20: {slices: [S6],     tests: [frontend/src/__tests__/correction.test.tsx]}
-  R21: {slices: [S6],     tests: [frontend/src/__tests__/search.test.tsx]}
+  R16: {slices: [S6],     tests: [frontend/src/__tests__/app.test.tsx]}
+  R17: {slices: [S6],     tests: [frontend/src/__tests__/app.test.tsx]}
+  R18: {slices: [S6],     tests: [frontend/src/__tests__/app.test.tsx]}
+  R19: {slices: [S6],     tests: [frontend/src/__tests__/app.test.tsx]}
+  R20: {slices: [S6],     tests: [frontend/src/__tests__/app.test.tsx]}
+  R21: {slices: [S6],     tests: [frontend/src/__tests__/app.test.tsx]}
   R22: {slices: [S1, S2, S3, S4, S5], tests: [tests/unit/test_document_processor.py, tests/unit/test_extraction.py, tests/unit/test_validation_rules.py, tests/integration/test_walking_skeleton.py, tests/integration/test_worker.py, tests/integration/test_job_queue.py]}
   R23: {slices: [S7],     artifacts: [docs/evaluation_report.md, data/evaluation_results/metrics.json]}
   D1:  {slices: [S0],     artifacts: [.gitignore]}
