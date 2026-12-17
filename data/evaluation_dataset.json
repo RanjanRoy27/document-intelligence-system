@@ -1,0 +1,90 @@
+{
+  "dataset_id": "synthetic-invoice-text-v1",
+  "description": "Synthetic labeled invoice text cases for a small extraction smoke evaluation; not representative of production document diversity.",
+  "samples": [
+    {
+      "id": "standard-usd",
+      "text": "INVOICE\nInvoice Number: EVAL-001\nInvoice Date: 2026-10-12\nSupplier: Northwind Office Supply\nBill To: Contoso Research Ltd\nCurrency: USD\nSubtotal: 145.00\nTax: 11.60\nTotal: 156.60\nLine 1: Printer paper, quantity 5, unit price 15.00, amount 75.00\nLine 2: Desk organizers, quantity 2, unit price 35.00, amount 70.00",
+      "expected": {
+        "invoice_number": "EVAL-001",
+        "invoice_date": "2026-10-12",
+        "supplier_name": "Northwind Office Supply",
+        "customer_name": "Contoso Research Ltd",
+        "subtotal": "145.00",
+        "tax": "11.60",
+        "total": "156.60",
+        "currency": "USD",
+        "line_items": [
+          {"description": "Printer paper", "quantity": "5", "unit_price": "15.00", "amount": "75.00"},
+          {"description": "Desk organizers", "quantity": "2", "unit_price": "35.00", "amount": "70.00"}
+        ]
+      }
+    },
+    {
+      "id": "bangladesh-taka",
+      "text": "VAT INVOICE\nInvoice No: EVAL-002\nDate: 2026-09-03\nSeller: Bengal Stationery House\nCustomer: Delta Research\nSubtotal BDT 1,000.00\nVAT BDT 150.00\nAmount Due BDT 1,150.00\nDescription: Archive folders\nQty: 10\nUnit Price: BDT 100.00\nLine Total: BDT 1,000.00",
+      "expected": {
+        "invoice_number": "EVAL-002",
+        "invoice_date": "2026-09-03",
+        "supplier_name": "Bengal Stationery House",
+        "customer_name": "Delta Research",
+        "subtotal": "1000.00",
+        "tax": "150.00",
+        "total": "1150.00",
+        "currency": "BDT",
+        "line_items": [
+          {"description": "Archive folders", "quantity": "10", "unit_price": "100.00", "amount": "1000.00"}
+        ]
+      }
+    },
+    {
+      "id": "euro-zero-tax",
+      "text": "INVOICE\nInvoice: EVAL-003\nInvoice date: 2026-08-21\nFrom: Alpine Lab Goods GmbH\nTo: Orion Analytics GmbH\nCurrency EUR\nNet amount: 80.00\nTax: 0.00\nTotal: 80.00\n1 x Glass sample vials at EUR 80.00; line amount EUR 80.00",
+      "expected": {
+        "invoice_number": "EVAL-003",
+        "invoice_date": "2026-08-21",
+        "supplier_name": "Alpine Lab Goods GmbH",
+        "customer_name": "Orion Analytics GmbH",
+        "subtotal": "80.00",
+        "tax": "0.00",
+        "total": "80.00",
+        "currency": "EUR",
+        "line_items": [
+          {"description": "Glass sample vials", "quantity": "1", "unit_price": "80.00", "amount": "80.00"}
+        ]
+      }
+    },
+    {
+      "id": "missing-fields-stay-null",
+      "text": "RECEIPT / INVOICE\nReference: EVAL-004\nSupplier: Harbor Printworks\nGrand total USD 42.50",
+      "expected": {
+        "invoice_number": "EVAL-004",
+        "invoice_date": null,
+        "supplier_name": "Harbor Printworks",
+        "customer_name": null,
+        "subtotal": null,
+        "tax": null,
+        "total": "42.50",
+        "currency": "USD",
+        "line_items": []
+      }
+    },
+    {
+      "id": "missing-tax-not-zero",
+      "text": "INVOICE\nNumber: EVAL-005\nDate: 2026-07-14\nSupplier: Cedar Medical Components\nCustomer: Westlake Clinic\nCurrency: GBP\nSubtotal: 240.00\nTotal payable: 240.00\nItem: Examination gloves, quantity 4, unit cost 60.00, line amount 240.00",
+      "expected": {
+        "invoice_number": "EVAL-005",
+        "invoice_date": "2026-07-14",
+        "supplier_name": "Cedar Medical Components",
+        "customer_name": "Westlake Clinic",
+        "subtotal": "240.00",
+        "tax": null,
+        "total": "240.00",
+        "currency": "GBP",
+        "line_items": [
+          {"description": "Examination gloves", "quantity": "4", "unit_price": "60.00", "amount": "240.00"}
+        ]
+      }
+    }
+  ]
+}

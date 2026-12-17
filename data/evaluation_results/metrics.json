@@ -1,0 +1,210 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "prompt_version": "invoice-extraction-v1",
+  "sample_count": 5,
+  "successful_documents": 4,
+  "document_success_rate": 0.8,
+  "failed_documents": 1,
+  "document_failure_rate": 0.2,
+  "core_field_accuracy": {
+    "correct": 31,
+    "total": 40,
+    "rate": 0.775
+  },
+  "per_field_accuracy": {
+    "invoice_number": {
+      "correct": 4,
+      "total": 5,
+      "rate": 0.8
+    },
+    "invoice_date": {
+      "correct": 4,
+      "total": 5,
+      "rate": 0.8
+    },
+    "supplier_name": {
+      "correct": 4,
+      "total": 5,
+      "rate": 0.8
+    },
+    "customer_name": {
+      "correct": 4,
+      "total": 5,
+      "rate": 0.8
+    },
+    "subtotal": {
+      "correct": 4,
+      "total": 5,
+      "rate": 0.8
+    },
+    "tax": {
+      "correct": 3,
+      "total": 5,
+      "rate": 0.6
+    },
+    "total": {
+      "correct": 4,
+      "total": 5,
+      "rate": 0.8
+    },
+    "currency": {
+      "correct": 4,
+      "total": 5,
+      "rate": 0.8
+    }
+  },
+  "line_items_exact_match_rate": 0.8,
+  "exact_invoice_match_rate": 0.6,
+  "latency_seconds": {
+    "total": 46.9538,
+    "mean_per_document": 9.3908,
+    "median_per_document": 9.2849,
+    "p95_per_document": 14.5876
+  },
+  "samples": [
+    {
+      "id": "standard-usd",
+      "success": true,
+      "latency_seconds": 10.4355,
+      "error_type": null,
+      "core_field_matches": {
+        "invoice_number": true,
+        "invoice_date": true,
+        "supplier_name": true,
+        "customer_name": true,
+        "subtotal": true,
+        "tax": true,
+        "total": true,
+        "currency": true
+      },
+      "predicted_core_fields": {
+        "invoice_number": "EVAL-001",
+        "invoice_date": "2026-10-12",
+        "supplier_name": "Northwind Office Supply",
+        "customer_name": "Contoso Research Ltd",
+        "subtotal": "145.00",
+        "tax": "11.60",
+        "total": "156.60",
+        "currency": "USD"
+      },
+      "line_items_exact_match": true,
+      "invoice_exact_match": true
+    },
+    {
+      "id": "bangladesh-taka",
+      "success": true,
+      "latency_seconds": 8.2365,
+      "error_type": null,
+      "core_field_matches": {
+        "invoice_number": true,
+        "invoice_date": true,
+        "supplier_name": true,
+        "customer_name": true,
+        "subtotal": true,
+        "tax": true,
+        "total": true,
+        "currency": true
+      },
+      "predicted_core_fields": {
+        "invoice_number": "EVAL-002",
+        "invoice_date": "2026-09-03",
+        "supplier_name": "Bengal Stationery House",
+        "customer_name": "Delta Research",
+        "subtotal": "1000.00",
+        "tax": "150.00",
+        "total": "1150.00",
+        "currency": "BDT"
+      },
+      "line_items_exact_match": true,
+      "invoice_exact_match": true
+    },
+    {
+      "id": "euro-zero-tax",
+      "success": true,
+      "latency_seconds": 4.4092,
+      "error_type": null,
+      "core_field_matches": {
+        "invoice_number": true,
+        "invoice_date": true,
+        "supplier_name": true,
+        "customer_name": true,
+        "subtotal": true,
+        "tax": true,
+        "total": true,
+        "currency": true
+      },
+      "predicted_core_fields": {
+        "invoice_number": "EVAL-003",
+        "invoice_date": "2026-08-21",
+        "supplier_name": "Alpine Lab Goods GmbH",
+        "customer_name": "Orion Analytics GmbH",
+        "subtotal": "80.00",
+        "tax": "0.00",
+        "total": "80.00",
+        "currency": "EUR"
+      },
+      "line_items_exact_match": true,
+      "invoice_exact_match": true
+    },
+    {
+      "id": "missing-fields-stay-null",
+      "success": false,
+      "latency_seconds": 14.5876,
+      "error_type": "ValueError",
+      "core_field_matches": {
+        "invoice_number": false,
+        "invoice_date": false,
+        "supplier_name": false,
+        "customer_name": false,
+        "subtotal": false,
+        "tax": false,
+        "total": false,
+        "currency": false
+      },
+      "predicted_core_fields": {
+        "invoice_number": null,
+        "invoice_date": null,
+        "supplier_name": null,
+        "customer_name": null,
+        "subtotal": null,
+        "tax": null,
+        "total": null,
+        "currency": null
+      },
+      "line_items_exact_match": false,
+      "invoice_exact_match": false
+    },
+    {
+      "id": "missing-tax-not-zero",
+      "success": true,
+      "latency_seconds": 9.2849,
+      "error_type": null,
+      "core_field_matches": {
+        "invoice_number": true,
+        "invoice_date": true,
+        "supplier_name": true,
+        "customer_name": true,
+        "subtotal": true,
+        "tax": false,
+        "total": true,
+        "currency": true
+      },
+      "predicted_core_fields": {
+        "invoice_number": "EVAL-005",
+        "invoice_date": "2026-07-14",
+        "supplier_name": "Cedar Medical Components",
+        "customer_name": "Westlake Clinic",
+        "subtotal": "240.00",
+        "tax": "0.00",
+        "total": "240.00",
+        "currency": "GBP"
+      },
+      "line_items_exact_match": true,
+      "invoice_exact_match": false
+    }
+  ],
+  "dataset_id": "synthetic-invoice-text-v1",
+  "dataset_description": "Synthetic labeled invoice text cases for a small extraction smoke evaluation; not representative of production document diversity.",
+  "measured_at": "2026-12-17T12:54:46.482289+00:00",
+  "scope": "One Gemini extraction request per synthetic, already-extracted text sample. This does not measure OCR, upload, queue, persistence, or production-document performance."
+}

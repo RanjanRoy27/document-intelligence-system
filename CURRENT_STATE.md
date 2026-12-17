@@ -14,11 +14,12 @@ Update at the end of every slice. Keep it short.
 - Step 2 validation implementation: V001-V019 rules, persisted validation issues, review flags, and focused unit/integration tests.
 - Step 5 API implementation: documented result retrieval, keyword/semantic/hybrid search, audited corrections with deterministic revalidation, and queue-backed retry routes; PostgreSQL integration coverage added.
 - R5 OCR quality assessment: configurable Tesseract word-confidence threshold, page warnings, evidence-bound V017 uncertainty, and PostgreSQL persistence coverage.
+- Evaluation: five synthetic labeled text samples were measured against the configured Gemini model; detailed metrics and scope limitations are recorded in the evaluation report and JSON results.
 
 ## In progress
 - S0 Docker/Gemini end-to-end verification remains incomplete.
-- Frontend implementation is complete; evaluation, README/architecture diagram, and AI disclosure updates remain.
-- Contract checker through S6 reports 26 passed, 1 failed, 1 pending. The failure is the six missing S1-S6 slice specifications; S1-S5 remain intentionally unwritten, and 12 later-slice proofs are pending.
+- Frontend implementation and the limited extraction evaluation are complete; README/architecture diagram and final AI disclosure updates remain.
+- Contract checker through S7 reports 26 passed, 1 failed, 0 pending. Fifteen due-slice proof files are missing, including S1-S7 slice specifications; S1-S5 remain intentionally unwritten.
 
 ## Known issues / open questions
 - A live structured Gemini extraction test passed previously, taking approximately 80 seconds.
@@ -31,7 +32,7 @@ Update at the end of every slice. Keep it short.
 - OCR requires Tesseract and English trained data. The Docker image includes both; OCR was verified there against synthetic PDF, PNG, JPG, and TIFF files. Other OCR languages are not installed.
 
 ## Next
-- Complete evaluation, then README/architecture diagram, and AI disclosure. Do not reconstruct or write S1-S5 slice specifications.
+- Complete README/architecture diagram and final AI disclosure updates. Do not reconstruct or write S1-S5 slice specifications.
 - Revisit live Docker/Gemini end-to-end verification before Slice 3.
 - For Slice 3, improve provider reliability: distinguish transient 429/503 errors, implement exponential backoff with jitter, limit concurrent Gemini calls, and record request latency.
 
@@ -40,8 +41,9 @@ Update at the end of every slice. Keep it short.
 - Step 3A: 11 queue integration tests passed; full test suite passed.
 - Step 3B: worker and persistence integration tests plus unit tests passed.
 - Step 4B: 14 API integration tests passed.
-- Latest full Docker/PostgreSQL test suite: 139 passed, 1 deselected.
+- Latest full PostgreSQL test suite: 137 passed, 4 skipped, 1 deselected.
 - Frontend: 6 Vitest tests passed; TypeScript/Vite production build passed; lint exited 0 with one `react(set-state-in-effect)` warning. Live browser smoke check passed against the rebuilt API retrieval and search routes.
+- Evaluation harness unit coverage passed as part of the full suite. Live five-sample synthetic evaluation: 31/40 core fields exact (77.5%), 4/5 schema-valid documents (80%), mean extraction latency 9.3908 s; not end-to-end or production-representative.
 - Latest queue integration tests: 11 passed.
 - `git diff --check`: clean.
 - Docker: database healthy, API and worker running; upload accepted, but live extraction failed due to Gemini timeout.
@@ -52,6 +54,5 @@ Update at the end of every slice. Keep it short.
 - Step 2 Docker validation/worker tests: 57 passed, including every V001-V019 pass/fail case and PostgreSQL persistence/review coverage.
 - API image build passed; the container loaded `docs/validation_rules.yaml` with PyYAML 6.0.4 and found all 19 rules.
 - Contract checker through S0: 27 passed, 0 failed, 1 pending.
-- Contract checker through S5: 26 passed, 1 failed, 1 pending. Route and schema checks plus all requirement mappings pass; the failure is the intentionally unwritten slice specifications `docs/slices/01-ingestion.md` through `docs/slices/05-search-corrections.md`. Preserve historical S0 scope. No real Gemini API calls were made.
-- Contract checker through S6: 26 passed, 1 failed, 1 pending. Six S1-S6 slice specifications are missing (S1-S5 intentionally unwritten); 12 later-slice proof files are pending.
+- Contract checker through S7: 26 passed, 1 failed, 0 pending. Traceability IDs, routes, and schemas pass; the due-proof check reports 15 missing files. Preserve historical S0 scope.
 - R5 OCR quality tests and full Docker/PostgreSQL test suite passed: 139 passed, 1 deselected. Host `pytest` is unavailable; the complete pytest suite was run in the project container.
