@@ -12,6 +12,7 @@ RUN apt-get update \
 COPY pyproject.toml ./
 COPY backend ./backend
 COPY prompts ./prompts
+COPY docs/validation_rules.yaml ./docs/validation_rules.yaml
 RUN pip install --no-cache-dir .
 
 EXPOSE 8000

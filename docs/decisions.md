@@ -33,5 +33,6 @@
 | 28 | Install `tesseract-ocr` and `tesseract-ocr-eng` in the Docker image | PyMuPDF invokes Tesseract for OCR; the configured OCR language is English. Host runs need the Tesseract executable and English trained data too. | Additional OCR languages are required |
 | 29 | Pin `xlwt==1.3.0` as a test extra | Generate deterministic legacy XLS fixtures for processor tests. | â€” |
 | 30 | Pin `et-xmlfile==2.0.0` | Keep openpyxl's XML streaming dependency deterministic. | â€” |
+| 31 | Pin `PyYAML==6.0.4` | Safely load validation tolerances, severities, review flags, and the currency allow-list from the source-of-truth YAML. | - |
 
 Add a row for every new dependency (rule 7 in AGENTS.md).

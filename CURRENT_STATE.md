@@ -11,10 +11,11 @@ Update at the end of every slice. Keep it short.
 - Step 4A: Five S0 API endpoints; per-file upload validation and storage cleanup; document insertion and job enqueue in one transaction.
 - Step 4B: API integration coverage for uploads, retrieval, and health; 14 API integration tests pass.
 - Step 1: PDF OCR fallback plus JPG, PNG, TIFF, XLSX, XLS, and CSV processing; pages retain extraction method and spreadsheet source ranges.
+- Step 2 validation implementation: V001-V019 rules, persisted validation issues, review flags, and focused unit/integration tests.
 
 ## In progress
 - S0 Docker/Gemini end-to-end verification remains incomplete.
-- Proceeding to Step 2 validation and review while retaining live Gemini verification as an outstanding item.
+- Proceeding to Step 3 while retaining live Gemini verification as an outstanding item.
 
 ## Known issues / open questions
 - A live structured Gemini extraction test passed previously, taking approximately 80 seconds.
@@ -27,7 +28,7 @@ Update at the end of every slice. Keep it short.
 - OCR requires Tesseract and English trained data. The Docker image includes both; OCR was verified there against synthetic PDF, PNG, JPG, and TIFF files. Other OCR languages are not installed.
 
 ## Next
-- Implement V001–V019 validation and review behavior.
+- Continue Step 3 work, including the outstanding `GET /api/v1/documents` route; it was not part of Step 2 validation.
 - Revisit live Docker/Gemini end-to-end verification before Slice 3.
 - For Slice 3, improve provider reliability: distinguish transient 429/503 errors, implement exponential backoff with jitter, limit concurrent Gemini calls, and record request latency.
 
@@ -44,3 +45,6 @@ Update at the end of every slice. Keep it short.
 - Step 1 processor tests: 24 passed, 4 host OCR tests skipped because Tesseract is absent.
 - Step 1 API integration tests: 15 passed against temporary PostgreSQL, including all supported upload types.
 - Step 1 Docker OCR smoke check: synthetic scanned PDF, PNG, JPG, and TIFF each returned `INVOICE 9876` using method `ocr`.
+- Step 2 Docker validation/worker tests: 57 passed, including every V001-V019 pass/fail case and PostgreSQL persistence/review coverage.
+- API image build passed; the container loaded `docs/validation_rules.yaml` with PyYAML 6.0.4 and found all 19 rules.
+- Contract checker through S4: 25 passed, 2 failed, 2 pending. Failures are the outstanding `GET /api/v1/documents` route and missing earlier-slice test proofs; validation rules and test proofs pass.

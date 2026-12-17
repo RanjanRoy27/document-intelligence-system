@@ -6,7 +6,12 @@ from uuid import UUID
 from sqlalchemy import Connection, text
 
 from backend.app.db import engine
-from backend.app.schemas.contracts import ExtractionResult, LeaseLostError, PageContent
+from backend.app.schemas.contracts import (
+    ExtractionResult,
+    LeaseLostError,
+    PageContent,
+    ValidationIssue,
+)
 
 
 def persist_results(
@@ -14,6 +19,7 @@ def persist_results(
     pages: list[PageContent],
     extraction: ExtractionResult,
     *,
+    validation_issues: list[list[ValidationIssue]] | None = None,
     job_id: UUID | None = None,
     worker_id: str | None = None,
 ) -> None:
@@ -48,7 +54,11 @@ def persist_results(
             raise KeyError(f"document {document_id} does not exist")
 
         _upsert_pages(connection, document_id, pages)
-        _upsert_invoices(connection, document_id, extraction)
+        if validation_issues is None or not validation_issues:
+            validation_issues = [[] for _ in extraction.invoices]
+        if len(validation_issues) != len(extraction.invoices):
+            raise ValueError("validation issue groups must match extracted invoice count")
+        _upsert_invoices(connection, document_id, extraction, validation_issues)
 
 
 def _upsert_pages(
@@ -99,8 +109,12 @@ def _upsert_invoices(
     connection: Connection,
     document_id: UUID,
     extraction: ExtractionResult,
+    validation_issues: list[list[ValidationIssue]],
 ) -> None:
     for sequence, invoice in enumerate(extraction.invoices, start=1):
+        issues = validation_issues[sequence - 1]
+        needs_review = any(issue.triggers_review for issue in issues)
+        status = "needs_review" if needs_review else "extracted"
         search_text = _build_search_text(invoice)
         evidence = json.dumps(
             [item.model_dump(mode="json") for item in invoice.evidence],
@@ -114,7 +128,7 @@ def _upsert_invoices(
                 "status, needs_review, prompt_version, model, search_text, embedding) "
                 "VALUES (:document_id, :seq, :invoice_number, :invoice_date, :supplier_name, "
                 ":customer_name, :subtotal, :tax, :total, :currency, CAST(:evidence AS JSONB), "
-                ":uncertain_fields, :page_start, :page_end, 'extracted', FALSE, :prompt_version, "
+                ":uncertain_fields, :page_start, :page_end, :status, :needs_review, :prompt_version, "
                 ":model, :search_text, NULL) "
                 "ON CONFLICT (document_id, seq) DO UPDATE SET "
                 "invoice_number = EXCLUDED.invoice_number, invoice_date = EXCLUDED.invoice_date, "
@@ -122,7 +136,8 @@ def _upsert_invoices(
                 "subtotal = EXCLUDED.subtotal, tax = EXCLUDED.tax, total = EXCLUDED.total, "
                 "currency = EXCLUDED.currency, evidence = EXCLUDED.evidence, "
                 "uncertain_fields = EXCLUDED.uncertain_fields, page_start = EXCLUDED.page_start, "
-                "page_end = EXCLUDED.page_end, status = 'extracted', needs_review = FALSE, "
+                "page_end = EXCLUDED.page_end, status = EXCLUDED.status, "
+                "needs_review = EXCLUDED.needs_review, "
                 "prompt_version = EXCLUDED.prompt_version, model = EXCLUDED.model, "
                 "search_text = EXCLUDED.search_text, embedding = NULL, updated_at = now() "
                 "RETURNING id"
@@ -142,11 +157,37 @@ def _upsert_invoices(
                 "uncertain_fields": invoice.uncertain_fields,
                 "page_start": invoice.page_start,
                 "page_end": invoice.page_end,
+                "status": status,
+                "needs_review": needs_review,
                 "prompt_version": extraction.prompt_version,
                 "model": extraction.model,
                 "search_text": search_text,
             },
         ).scalar_one()
+
+        connection.execute(
+            text("DELETE FROM validation_issues WHERE invoice_id = :invoice_id"),
+            {"invoice_id": row},
+        )
+        for issue in issues:
+            connection.execute(
+                text(
+                    "INSERT INTO validation_issues "
+                    "(invoice_id, rule_id, severity, field, message, expected, actual, triggers_review) "
+                    "VALUES (:invoice_id, :rule_id, :severity, :field, :message, :expected, :actual, "
+                    ":triggers_review)"
+                ),
+                {
+                    "invoice_id": row,
+                    "rule_id": issue.rule_id,
+                    "severity": issue.severity.value,
+                    "field": issue.field,
+                    "message": issue.message,
+                    "expected": issue.expected,
+                    "actual": issue.actual,
+                    "triggers_review": issue.triggers_review,
+                },
+            )
 
         line_numbers = [item.line_no for item in invoice.line_items]
         if line_numbers:

@@ -67,7 +67,13 @@ def _extraction(*, lines: list[LineItem] | None = None) -> ExtractionResult:
                         value="INV-42",
                         source_snippet="Invoice INV-42",
                         page=1,
-                    )
+                    ),
+                    FieldEvidence(field="invoice_date", value="2026-12-01", source_snippet="Date 2026-12-01", page=1),
+                    FieldEvidence(field="supplier_name", value="Example Supplier", source_snippet="Example Supplier", page=1),
+                    FieldEvidence(field="subtotal", value="10.2500", source_snippet="Subtotal 10.2500", page=1),
+                    FieldEvidence(field="tax", value="1.2500", source_snippet="Tax 1.2500", page=1),
+                    FieldEvidence(field="total", value="11.5000", source_snippet="Total 11.5000", page=1),
+                    FieldEvidence(field="currency", value="USD", source_snippet="USD", page=1),
                 ],
                 page_start=1,
                 page_end=1,
@@ -322,6 +328,57 @@ def test_pipeline_processes_document_uuid_and_replaces_persisted_results(
     assert len(line_items) == 1
     assert line_items[0]["line_no"] == 2
     assert line_items[0]["amount"] == Decimal("0.5000")
+
+
+def test_pipeline_persists_validation_issues_and_recomputes_review_status(
+    queue, postgres_connection, monkeypatch
+):
+    monkeypatch.setattr(pipeline, "engine", postgres_connection)
+    monkeypatch.setattr(persistence, "engine", postgres_connection)
+    document_id = _create_document(postgres_connection, "/tmp/reviewed.pdf")
+    extracted = _extraction()
+    extracted.invoices[0].uncertain_fields = ["tax"]
+    extracted.invoices[0].evidence = []
+    processor = _Processor(
+        [PageContent(page_number=1, text="source", method=ExtractionMethod.DIGITAL)]
+    )
+
+    DocumentPipeline(processor, _Extractor(extracted)).run(document_id)
+
+    with postgres_connection.connect() as connection:
+        reviewed = connection.execute(
+            text("SELECT status, needs_review FROM invoices WHERE document_id = :document_id"),
+            {"document_id": document_id},
+        ).mappings().one()
+        issue_ids = set(
+            connection.execute(
+                text(
+                    "SELECT rule_id FROM validation_issues vi JOIN invoices i ON i.id = vi.invoice_id "
+                    "WHERE i.document_id = :document_id"
+                ),
+                {"document_id": document_id},
+            ).scalars()
+        )
+    assert reviewed == {"status": "needs_review", "needs_review": True}
+    assert "V017" in issue_ids
+    assert "V018" in issue_ids
+
+    clean_extraction = _extraction()
+    DocumentPipeline(processor, _Extractor(clean_extraction)).run(document_id)
+    with postgres_connection.connect() as connection:
+        clean = connection.execute(
+            text("SELECT status, needs_review FROM invoices WHERE document_id = :document_id"),
+            {"document_id": document_id},
+        ).mappings().one()
+        remaining_issue_ids = set(connection.execute(
+            text(
+                "SELECT rule_id FROM validation_issues vi JOIN invoices i ON i.id = vi.invoice_id "
+                "WHERE i.document_id = :document_id"
+            ),
+            {"document_id": document_id},
+        ).scalars())
+    assert clean == {"status": "extracted", "needs_review": False}
+    assert remaining_issue_ids == {"V009"}
 
 
 def test_extraction_failure_persists_no_results(queue, postgres_connection, monkeypatch):
