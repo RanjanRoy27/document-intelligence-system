@@ -204,6 +204,16 @@ def test_V018_fail():
     assert "V018" in _rules(invoice)
 
 
+def test_V018_superseded_evidence_does_not_support_current_value():
+    invoice = _clean_invoice()
+    invoice.evidence = [
+        item.model_copy(update={"superseded": True}) if item.field == "total" else item
+        for item in invoice.evidence
+    ]
+
+    assert "V018" in _rules(invoice)
+
+
 def test_V019_pass():
     assert "V019" not in _rules(_clean_invoice())
 

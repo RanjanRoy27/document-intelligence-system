@@ -12,6 +12,8 @@ from backend.app.schemas.contracts import (
     PageContent,
     ValidationIssue,
 )
+from backend.app.services.embeddings import to_pgvector
+from backend.app.services.search_text import build_search_text
 
 
 def persist_results(
@@ -20,6 +22,7 @@ def persist_results(
     extraction: ExtractionResult,
     *,
     validation_issues: list[list[ValidationIssue]] | None = None,
+    embeddings: list[list[float] | None] | None = None,
     job_id: UUID | None = None,
     worker_id: str | None = None,
 ) -> None:
@@ -58,7 +61,13 @@ def persist_results(
             validation_issues = [[] for _ in extraction.invoices]
         if len(validation_issues) != len(extraction.invoices):
             raise ValueError("validation issue groups must match extracted invoice count")
-        _upsert_invoices(connection, document_id, extraction, validation_issues)
+        if embeddings is None:
+            embeddings = [None for _ in extraction.invoices]
+        if len(embeddings) != len(extraction.invoices):
+            raise ValueError("embedding vectors must match extracted invoice count")
+        _upsert_invoices(
+            connection, document_id, extraction, validation_issues, embeddings
+        )
 
 
 def _upsert_pages(
@@ -110,12 +119,14 @@ def _upsert_invoices(
     document_id: UUID,
     extraction: ExtractionResult,
     validation_issues: list[list[ValidationIssue]],
+    embeddings: list[list[float] | None],
 ) -> None:
     for sequence, invoice in enumerate(extraction.invoices, start=1):
         issues = validation_issues[sequence - 1]
         needs_review = any(issue.triggers_review for issue in issues)
         status = "needs_review" if needs_review else "extracted"
-        search_text = _build_search_text(invoice)
+        search_text = build_search_text(invoice)
+        embedding = to_pgvector(embeddings[sequence - 1])
         evidence = json.dumps(
             [item.model_dump(mode="json") for item in invoice.evidence],
             ensure_ascii=False,
@@ -129,7 +140,7 @@ def _upsert_invoices(
                 "VALUES (:document_id, :seq, :invoice_number, :invoice_date, :supplier_name, "
                 ":customer_name, :subtotal, :tax, :total, :currency, CAST(:evidence AS JSONB), "
                 ":uncertain_fields, :page_start, :page_end, :status, :needs_review, :prompt_version, "
-                ":model, :search_text, NULL) "
+                ":model, :search_text, CAST(:embedding AS vector)) "
                 "ON CONFLICT (document_id, seq) DO UPDATE SET "
                 "invoice_number = EXCLUDED.invoice_number, invoice_date = EXCLUDED.invoice_date, "
                 "supplier_name = EXCLUDED.supplier_name, customer_name = EXCLUDED.customer_name, "
@@ -139,7 +150,8 @@ def _upsert_invoices(
                 "page_end = EXCLUDED.page_end, status = EXCLUDED.status, "
                 "needs_review = EXCLUDED.needs_review, "
                 "prompt_version = EXCLUDED.prompt_version, model = EXCLUDED.model, "
-                "search_text = EXCLUDED.search_text, embedding = NULL, updated_at = now() "
+                "search_text = EXCLUDED.search_text, embedding = EXCLUDED.embedding, "
+                "updated_at = now() "
                 "RETURNING id"
             ),
             {
@@ -162,6 +174,7 @@ def _upsert_invoices(
                 "prompt_version": extraction.prompt_version,
                 "model": extraction.model,
                 "search_text": search_text,
+                "embedding": embedding,
             },
         ).scalar_one()
 
@@ -238,15 +251,3 @@ def _upsert_invoices(
             text("DELETE FROM invoices WHERE document_id = :document_id"),
             {"document_id": document_id},
         )
-
-
-def _build_search_text(invoice) -> str:
-    values = [
-        invoice.invoice_number,
-        invoice.supplier_name,
-        invoice.customer_name,
-        invoice.currency,
-        *(str(value) for value in (invoice.subtotal, invoice.tax, invoice.total) if value is not None),
-        *(item.description for item in invoice.line_items),
-    ]
-    return " ".join(value.strip() for value in values if value and value.strip())

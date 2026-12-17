@@ -4,14 +4,118 @@ from datetime import date
 from pathlib import Path
 import shutil
 import struct
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pymupdf
 import pytest
 import xlwt
 from openpyxl import Workbook
 
-from backend.app.processors.pdf_processor import PdfProcessor, ROWS_PER_PAGE
+from backend.app.config import get_settings
+from backend.app.processors import pdf_processor
+from backend.app.processors.pdf_processor import (
+    LOW_OCR_QUALITY_WARNING,
+    OCR_CONFIDENCE_UNAVAILABLE_WARNING,
+    PdfProcessor,
+    ROWS_PER_PAGE,
+    _mean_valid_word_confidence,
+)
 from backend.app.schemas.contracts import CorruptFileError, ExtractionMethod
+
+
+def test_mean_valid_word_confidence_uses_only_valid_nonempty_word_rows() -> None:
+    tsv = (
+        "level\tconf\ttext\n"
+        "5\t40\tfirst\n"
+        "5\t80\tsecond\n"
+        "4\t100\tblock\n"
+        "5\t-1\tinvalid\n"
+        "5\tNaN\tnot-finite\n"
+        "5\t101\tout-of-range\n"
+        "5\t60\t   \n"
+    )
+
+    assert _mean_valid_word_confidence(tsv) == 60
+    assert _mean_valid_word_confidence(
+        "level\tconf\ttext\n5\t-1\tinvalid\n5\tbad\tinvalid\n"
+    ) is None
+
+
+@pytest.mark.parametrize(
+    ("tsv", "expected_warnings"),
+    [
+        ("level\tconf\ttext\n5\t59.9\tword\n", [LOW_OCR_QUALITY_WARNING]),
+        ("level\tconf\ttext\n5\t60\tword\n", []),
+        ("level\tconf\ttext\n5\t-1\tword\n", [OCR_CONFIDENCE_UNAVAILABLE_WARNING]),
+    ],
+)
+def test_ocr_page_keeps_text_and_applies_quality_threshold(
+    monkeypatch,
+    tmp_path: Path,
+    tsv: str,
+    expected_warnings: list[str],
+) -> None:
+    monkeypatch.setattr(pdf_processor.shutil, "which", lambda _name: "tesseract")
+    page = Mock()
+    text_page = object()
+    page.get_textpage_ocr.return_value = text_page
+    page.get_text.return_value = "best effort OCR text"
+    pixmap = Mock()
+    pixmap.tobytes.return_value = b"image bytes"
+    page.get_pixmap.return_value = pixmap
+    monkeypatch.setattr(
+        pdf_processor.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(stdout=tsv.encode("utf-8")),
+    )
+
+    text, warnings = PdfProcessor(ocr_low_confidence_threshold=60)._ocr_page(
+        page, tmp_path / "scanned.pdf"
+    )
+
+    assert text == "best effort OCR text"
+    assert warnings == expected_warnings
+
+
+def test_ocr_page_continues_when_confidence_command_fails(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(pdf_processor.shutil, "which", lambda _name: "tesseract")
+    page = Mock()
+    page.get_textpage_ocr.return_value = object()
+    page.get_text.return_value = "best effort OCR text"
+    page.get_pixmap.return_value.tobytes.return_value = b"image bytes"
+
+    def fail_confidence(*_args, **_kwargs):
+        raise OSError("injected Tesseract confidence failure")
+
+    monkeypatch.setattr(pdf_processor.subprocess, "run", fail_confidence)
+
+    text, warnings = PdfProcessor()._ocr_page(page, tmp_path / "scanned.pdf")
+
+    assert text == "best effort OCR text"
+    assert warnings == [OCR_CONFIDENCE_UNAVAILABLE_WARNING]
+
+
+def test_ocr_confidence_threshold_is_configurable_and_validated(monkeypatch) -> None:
+    monkeypatch.delenv("OCR_LOW_CONFIDENCE_THRESHOLD", raising=False)
+    default_settings = get_settings()
+    assert default_settings.ocr_low_confidence_threshold == 60
+    monkeypatch.setattr(pdf_processor, "settings", default_settings)
+    assert PdfProcessor().ocr_low_confidence_threshold == 60
+
+    monkeypatch.setenv("OCR_LOW_CONFIDENCE_THRESHOLD", "72.5")
+    configured_settings = get_settings()
+    assert configured_settings.ocr_low_confidence_threshold == 72.5
+    monkeypatch.setattr(pdf_processor, "settings", configured_settings)
+    assert PdfProcessor().ocr_low_confidence_threshold == 72.5
+
+    for invalid_threshold in ("-1", "101", "nan", "not-a-number"):
+        monkeypatch.setenv("OCR_LOW_CONFIDENCE_THRESHOLD", invalid_threshold)
+        with pytest.raises(ValueError, match="OCR_LOW_CONFIDENCE_THRESHOLD"):
+            get_settings()
 
 
 def _raster_text() -> pymupdf.Pixmap:
@@ -73,6 +177,7 @@ def test_process_scanned_pdf_ocr_fallback_reads_text(tmp_path: Path) -> None:
     assert len(pages) == 1
     assert pages[0].method is ExtractionMethod.OCR
     assert "9876" in pages[0].text
+    assert OCR_CONFIDENCE_UNAVAILABLE_WARNING not in pages[0].warnings
 
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract OCR is not installed")
@@ -90,6 +195,7 @@ def test_process_images_with_ocr(tmp_path: Path, extension: str) -> None:
     assert len(pages) == 1
     assert pages[0].method is ExtractionMethod.OCR
     assert "9876" in pages[0].text
+    assert OCR_CONFIDENCE_UNAVAILABLE_WARNING not in pages[0].warnings
 
 
 def test_process_xlsx_preserves_all_sheets_and_row_ranges(tmp_path: Path) -> None:

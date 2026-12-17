@@ -9,7 +9,7 @@
 | 5 | Field-level evidence on every extracted value | Lets a human verify instead of trusting the model; supports "no invention". | — |
 | 6 | Page-range segmentation: one PDF may hold many invoices; process in page batches with per-batch checkpoint | The "~1000 pages" in the scenario implies many invoices per file. Retry resumes from checkpoint. | — |
 | 7 | No Alembic; `schema.sql` applied at DB init | 5-day scope; schema is contract-checked. | Schema must change on live data |
-| 8 | Gemini for extraction and embeddings (768-dim) | Existing integration; one vendor key. | — |
+| 8 | Gemini for extraction and embeddings (gemini-embedding-001 with 768-dimensional output) | Existing integration; one vendor key. | — |
 | 9 | Synthetic labeled dataset (generated, with injected errors) plus a few realistic samples; disclosed as such | Hand-labeling is too slow for 5 days; gives exact ground truth. | — |
 | 10 | Tesseract in the Docker image | Avoids native OCR install on the dev machine. | — |
 | 11 | Duplicates are flagged, never blocked (non-unique indexes) | Humans decide; assignment says "flag for manual review". | — |

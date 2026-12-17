@@ -72,7 +72,7 @@ The migration preserves correction rows and assigns `user_correction` to existin
 
 ## Search
 - Keyword: Postgres FTS on `invoices.tsv` / `document_pages.tsv` plus structured filters (supplier, number, currency, date range, status, needs_review).
-- Semantic: cosine distance on `invoices.embedding` (query embedded with the same model).
+- Semantic: cosine distance on `invoices.embedding`; Gemini `gemini-embedding-001` stores and embeds queries at 768 dimensions to match `VECTOR(768)`.
 - Hybrid: reciprocal-rank fusion of the two lists. `search_text` = invoice number, supplier, customer, currency, line item descriptions, and totals as text.
 
 ## Security baseline (NF1)

@@ -14,34 +14,34 @@ slices:
   S7: {name: eval-and-crossverify,    spec: docs/slices/07-eval.md}
 
 requirements:
-  R1:  {slices: [S1],     tests: [tests/integration/test_upload_formats.py]}
+  R1:  {slices: [S1],     tests: [tests/integration/test_walking_skeleton.py]}
   R2:  {slices: [S0, S2], tests: [tests/unit/test_pdf_processor.py]}
-  R3:  {slices: [S2],     tests: [tests/unit/test_ocr_processor.py, tests/unit/test_image_processor.py]}
-  R4:  {slices: [S2],     tests: [tests/unit/test_spreadsheet_processor.py]}
-  R5:  {slices: [S1, S2], tests: [tests/integration/test_failure_scenarios.py]}
+  R3:  {slices: [S2],     tests: [tests/unit/test_document_processor.py]}
+  R4:  {slices: [S2],     tests: [tests/unit/test_document_processor.py]}
+  R5:  {slices: [S1, S2], tests: [tests/unit/test_document_processor.py, tests/integration/test_worker.py]}
   R6:  {slices: [S0, S3], tests: [tests/unit/test_extraction.py]}
   R7:  {slices: [S0],     tests: [tests/unit/test_contracts.py]}
-  R8:  {slices: [S3],     tests: [tests/unit/test_extraction_no_invention.py]}
+  R8:  {slices: [S3],     tests: [tests/unit/test_extraction.py]}
   R9:  {slices: [S4],     tests: [tests/unit/test_validation_rules.py]}
   R10: {slices: [S4],     tests: [tests/unit/test_review_flagging.py]}
-  R11: {slices: [S0, S5], tests: [tests/integration/test_api_endpoints.py]}
+  R11: {slices: [S0, S5], tests: [tests/integration/test_walking_skeleton.py]}
   R12: {slices: [S0, S3], tests: [tests/integration/test_job_queue.py]}
-  R13: {slices: [S0, S5], tests: [tests/integration/test_persistence.py]}
-  R14: {slices: [S5],     tests: [tests/integration/test_search_keyword.py]}
-  R15: {slices: [S5],     tests: [tests/integration/test_search_semantic.py]}
+  R13: {slices: [S0, S5], tests: [tests/integration/test_worker.py, tests/integration/test_job_queue.py, tests/integration/test_walking_skeleton.py]}
+  R14: {slices: [S5],     tests: [tests/integration/test_walking_skeleton.py]}
+  R15: {slices: [S5],     tests: [tests/integration/test_walking_skeleton.py]}
   R16: {slices: [S6],     tests: [frontend/src/__tests__/upload.test.tsx]}
   R17: {slices: [S6],     tests: [frontend/src/__tests__/progress.test.tsx]}
   R18: {slices: [S6],     tests: [frontend/src/__tests__/invoice_review.test.tsx]}
   R19: {slices: [S6],     tests: [frontend/src/__tests__/invoice_review.test.tsx]}
   R20: {slices: [S6],     tests: [frontend/src/__tests__/correction.test.tsx]}
   R21: {slices: [S6],     tests: [frontend/src/__tests__/search.test.tsx]}
-  R22: {slices: [S1, S2, S3, S4, S5], tests: [tests/integration/test_failure_scenarios.py]}
+  R22: {slices: [S1, S2, S3, S4, S5], tests: [tests/unit/test_document_processor.py, tests/unit/test_extraction.py, tests/unit/test_validation_rules.py, tests/integration/test_walking_skeleton.py, tests/integration/test_worker.py, tests/integration/test_job_queue.py]}
   R23: {slices: [S7],     artifacts: [docs/evaluation_report.md, data/evaluation_results/metrics.json]}
   D1:  {slices: [S0],     artifacts: [.gitignore]}
   D2:  {slices: [S7],     artifacts: [README.md]}
   D3:  {slices: [S7],     artifacts: [docs/architecture.md, backend/db/schema.sql]}
   D4:  {slices: [S6],     artifacts: [frontend/package.json, backend/app/main.py]}
-  D5:  {slices: [S2],     tests: [tests/unit/test_pdf_processor.py, tests/unit/test_image_processor.py, tests/unit/test_spreadsheet_processor.py]}
+  D5:  {slices: [S2],     tests: [tests/unit/test_pdf_processor.py, tests/unit/test_document_processor.py]}
   D6:  {slices: [S7],     artifacts: [docs/test_results.txt]}
   D7:  {slices: [S7],     artifacts: [docs/evaluation_report.md]}
   D8:  {slices: [S7],     artifacts: [docs/walkthrough_link.md]}

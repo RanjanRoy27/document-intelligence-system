@@ -381,6 +381,129 @@ def test_pipeline_persists_validation_issues_and_recomputes_review_status(
     assert remaining_issue_ids == {"V009"}
 
 
+def test_low_quality_ocr_warning_marks_only_supported_fields_and_persists(
+    queue, postgres_connection, monkeypatch
+):
+    monkeypatch.setattr(pipeline, "engine", postgres_connection)
+    monkeypatch.setattr(persistence, "engine", postgres_connection)
+    document_id = _create_document(postgres_connection, "/tmp/low-quality.pdf")
+    pages = [
+        PageContent(
+            page_number=1,
+            text="unclear scan",
+            method=ExtractionMethod.OCR,
+            warnings=["low_ocr_quality"],
+        ),
+        PageContent(
+            page_number=2,
+            text="clear text",
+            method=ExtractionMethod.DIGITAL,
+        ),
+    ]
+    extracted = _extraction(
+        lines=[LineItem(line_no=1, description="Widget", amount=Decimal("10.2500"))]
+    )
+    invoice = extracted.invoices[0]
+    invoice.uncertain_fields = ["tax"]
+    invoice.evidence = [
+        evidence.model_copy(
+            update={
+                "page": (
+                    1
+                    if evidence.field
+                    in {
+                        "supplier_name",
+                        "invoice_number",
+                        "invoice_date",
+                    }
+                    else 2
+                    if evidence.field == "total"
+                    else None
+                ),
+                "superseded": evidence.field == "invoice_number",
+                "source_snippet": (
+                    ""
+                    if evidence.field == "invoice_date"
+                    else evidence.source_snippet
+                ),
+            }
+        )
+        for evidence in invoice.evidence
+    ]
+    invoice.evidence.extend(
+        [
+            FieldEvidence(
+                field="line_items[0].amount",
+                value="10.2500",
+                source_snippet="Amount 10.2500",
+                page=1,
+            ),
+            FieldEvidence(
+                field="line_items[1].amount",
+                value="99.0000",
+                source_snippet="Amount 99.0000",
+                page=1,
+            ),
+        ]
+    )
+
+    result = DocumentPipeline(_Processor(pages), _Extractor(extracted)).run(document_id)
+
+    expected_uncertain_fields = ["tax", "supplier_name", "line_items[0].amount"]
+    assert result.extraction.invoices[0].uncertain_fields == expected_uncertain_fields
+    stored_pages, stored_invoices, _ = _rows(postgres_connection, document_id)
+    assert stored_pages[0]["warnings"] == ["low_ocr_quality"]
+    assert stored_invoices[0]["uncertain_fields"] == expected_uncertain_fields
+    assert stored_invoices[0]["status"] == "needs_review"
+    assert stored_invoices[0]["needs_review"] is True
+    with postgres_connection.connect() as connection:
+        v017_fields = set(
+            connection.execute(
+                text(
+                    "SELECT field FROM validation_issues vi "
+                    "JOIN invoices i ON i.id = vi.invoice_id "
+                    "WHERE i.document_id = :document_id AND vi.rule_id = 'V017'"
+                ),
+                {"document_id": document_id},
+            ).scalars()
+        )
+    assert v017_fields == {"tax", "supplier_name", "line_items[0].amount"}
+
+
+def test_unavailable_ocr_quality_warning_persists_without_field_uncertainty(
+    queue, postgres_connection, monkeypatch
+):
+    monkeypatch.setattr(pipeline, "engine", postgres_connection)
+    monkeypatch.setattr(persistence, "engine", postgres_connection)
+    document_id = _create_document(postgres_connection, "/tmp/unavailable-quality.pdf")
+    pages = [
+        PageContent(
+            page_number=1,
+            text="OCR text",
+            method=ExtractionMethod.OCR,
+            warnings=["ocr_confidence_unavailable"],
+        )
+    ]
+
+    DocumentPipeline(_Processor(pages), _Extractor(_extraction())).run(document_id)
+
+    stored_pages, stored_invoices, _ = _rows(postgres_connection, document_id)
+    assert stored_pages[0]["warnings"] == ["ocr_confidence_unavailable"]
+    assert stored_invoices[0]["uncertain_fields"] == []
+    assert stored_invoices[0]["status"] == "extracted"
+    assert stored_invoices[0]["needs_review"] is False
+    with postgres_connection.connect() as connection:
+        v017_count = connection.execute(
+            text(
+                "SELECT count(*) FROM validation_issues vi "
+                "JOIN invoices i ON i.id = vi.invoice_id "
+                "WHERE i.document_id = :document_id AND vi.rule_id = 'V017'"
+            ),
+            {"document_id": document_id},
+        ).scalar_one()
+    assert v017_count == 0
+
+
 def test_extraction_failure_persists_no_results(queue, postgres_connection, monkeypatch):
     monkeypatch.setattr(pipeline, "engine", postgres_connection)
     monkeypatch.setattr(persistence, "engine", postgres_connection)

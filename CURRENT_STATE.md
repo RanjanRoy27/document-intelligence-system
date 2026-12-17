@@ -12,10 +12,13 @@ Update at the end of every slice. Keep it short.
 - Step 4B: API integration coverage for uploads, retrieval, and health; 14 API integration tests pass.
 - Step 1: PDF OCR fallback plus JPG, PNG, TIFF, XLSX, XLS, and CSV processing; pages retain extraction method and spreadsheet source ranges.
 - Step 2 validation implementation: V001-V019 rules, persisted validation issues, review flags, and focused unit/integration tests.
+- Step 5 API implementation: documented result retrieval, keyword/semantic/hybrid search, audited corrections with deterministic revalidation, and queue-backed retry routes; PostgreSQL integration coverage added.
+- R5 OCR quality assessment: configurable Tesseract word-confidence threshold, page warnings, evidence-bound V017 uncertainty, and PostgreSQL persistence coverage.
 
 ## In progress
 - S0 Docker/Gemini end-to-end verification remains incomplete.
-- Proceeding to Step 3 while retaining live Gemini verification as an outstanding item.
+- Frontend, evaluation, README/architecture diagram, and AI disclosure deliverables remain unfinished.
+- Contract checker through S5 reports 26 passed, 1 failed, 1 pending. The failure is the five S1-S5 slice specifications, intentionally not written; 20 later-slice proofs remain pending.
 
 ## Known issues / open questions
 - A live structured Gemini extraction test passed previously, taking approximately 80 seconds.
@@ -28,7 +31,7 @@ Update at the end of every slice. Keep it short.
 - OCR requires Tesseract and English trained data. The Docker image includes both; OCR was verified there against synthetic PDF, PNG, JPG, and TIFF files. Other OCR languages are not installed.
 
 ## Next
-- Continue Step 3 work, including the outstanding `GET /api/v1/documents` route; it was not part of Step 2 validation.
+- Implement the frontend requirements, then evaluation, README/architecture diagram, and AI disclosure. Do not reconstruct or write S1-S5 slice specifications.
 - Revisit live Docker/Gemini end-to-end verification before Slice 3.
 - For Slice 3, improve provider reliability: distinguish transient 429/503 errors, implement exponential backoff with jitter, limit concurrent Gemini calls, and record request latency.
 
@@ -37,7 +40,7 @@ Update at the end of every slice. Keep it short.
 - Step 3A: 11 queue integration tests passed; full test suite passed.
 - Step 3B: worker and persistence integration tests plus unit tests passed.
 - Step 4B: 14 API integration tests passed.
-- Latest full test suite: 56 passed, 1 deselected.
+- Latest full Docker/PostgreSQL test suite: 139 passed, 1 deselected.
 - Latest queue integration tests: 11 passed.
 - `git diff --check`: clean.
 - Docker: database healthy, API and worker running; upload accepted, but live extraction failed due to Gemini timeout.
@@ -47,4 +50,6 @@ Update at the end of every slice. Keep it short.
 - Step 1 Docker OCR smoke check: synthetic scanned PDF, PNG, JPG, and TIFF each returned `INVOICE 9876` using method `ocr`.
 - Step 2 Docker validation/worker tests: 57 passed, including every V001-V019 pass/fail case and PostgreSQL persistence/review coverage.
 - API image build passed; the container loaded `docs/validation_rules.yaml` with PyYAML 6.0.4 and found all 19 rules.
-- Contract checker through S4: 25 passed, 2 failed, 2 pending. Failures are the outstanding `GET /api/v1/documents` route and missing earlier-slice test proofs; validation rules and test proofs pass.
+- Contract checker through S0: 27 passed, 0 failed, 1 pending.
+- Contract checker through S5: 26 passed, 1 failed, 1 pending. Route and schema checks plus all requirement mappings pass; the failure is the intentionally unwritten slice specifications `docs/slices/01-ingestion.md` through `docs/slices/05-search-corrections.md`. Preserve historical S0 scope. No real Gemini API calls were made.
+- R5 OCR quality tests and full Docker/PostgreSQL test suite passed: 139 passed, 1 deselected. Host `pytest` is unavailable; the complete pytest suite was run in the project container.

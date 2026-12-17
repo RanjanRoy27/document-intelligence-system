@@ -1,20 +1,26 @@
 """Document upload and retrieval routes."""
 
 from uuid import UUID
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import text
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.db import get_db
 from backend.app.schemas.contracts import (
+    DocumentList,
     DocumentOut,
     DocumentStatus,
     FileType,
-    JobOut,
     UploadResponse,
 )
 from backend.app.services.ingest import ingest_upload
+from backend.app.services.results import (
+    get_document as fetch_document,
+    get_document_file,
+    list_documents,
+)
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
 
@@ -27,44 +33,45 @@ def upload_documents(
     return UploadResponse(results=[ingest_upload(upload, session) for upload in files])
 
 
+@router.get("", response_model=DocumentList)
+def list_document_results(
+    status: DocumentStatus | None = None,
+    file_type: FileType | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_db),
+) -> DocumentList:
+    return list_documents(
+        session,
+        status=status,
+        file_type=file_type,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/{id}/file")
+def get_document_source_file(id: UUID, session: Session = Depends(get_db)) -> StreamingResponse:
+    stored_file = get_document_file(session, id)
+    if stored_file is None:
+        raise HTTPException(status_code=404, detail="Document file not found.")
+    path, filename, media_type = stored_file
+
+    def file_chunks():
+        with path.open("rb") as source:
+            while chunk := source.read(64 * 1024):
+                yield chunk
+
+    return StreamingResponse(
+        file_chunks(),
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=utf-8''{quote(filename)}"},
+    )
+
+
 @router.get("/{id}", response_model=DocumentOut)
 def get_document(id: UUID, session: Session = Depends(get_db)) -> DocumentOut:
-    document = session.execute(
-        text(
-            "SELECT id, filename, file_type, size_bytes, sha256, status, reject_reason, "
-            "duplicate_of, page_count, uploaded_at FROM documents WHERE id = :document_id"
-        ),
-        {"document_id": id},
-    ).mappings().one_or_none()
+    document = fetch_document(session, id)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found.")
-
-    job_row = session.execute(
-        text(
-            "SELECT id, document_id, status, attempts, max_attempts, error, "
-            "checkpoint AS progress, created_at, started_at, finished_at "
-            "FROM processing_jobs WHERE document_id = :document_id "
-            "ORDER BY created_at DESC, id DESC LIMIT 1"
-        ),
-        {"document_id": id},
-    ).mappings().one_or_none()
-    invoice_ids = session.execute(
-        text("SELECT id FROM invoices WHERE document_id = :document_id ORDER BY seq, id"),
-        {"document_id": id},
-    ).scalars().all()
-
-    latest_job = JobOut.model_validate(dict(job_row)) if job_row is not None else None
-    return DocumentOut(
-        id=document["id"],
-        filename=document["filename"],
-        file_type=FileType(document["file_type"]) if document["file_type"] else None,
-        size_bytes=document["size_bytes"],
-        sha256=document["sha256"].strip(),
-        status=DocumentStatus(document["status"]),
-        reject_reason=document["reject_reason"],
-        duplicate_of=document["duplicate_of"],
-        page_count=document["page_count"],
-        uploaded_at=document["uploaded_at"],
-        latest_job=latest_job,
-        invoice_ids=invoice_ids,
-    )
+    return document

@@ -79,6 +79,34 @@ def test_missing_evidence_is_accepted_without_retry() -> None:
     assert result.invoices[0].evidence == []
 
 
+def test_omitted_optional_core_fields_remain_null_without_inference() -> None:
+    response = {
+        "invoices": [
+            {
+                "line_items": [],
+                "evidence": [],
+                "uncertain_fields": [],
+            }
+        ]
+    }
+    extractor, client = make_extractor([json.dumps(response)])
+
+    result = extractor.extract([sample_page()])
+
+    invoice = result.invoices[0]
+    assert client.interactions.calls == 1
+    assert invoice.invoice_number is None
+    assert invoice.invoice_date is None
+    assert invoice.supplier_name is None
+    assert invoice.customer_name is None
+    assert invoice.subtotal is None
+    assert invoice.tax is None
+    assert invoice.total is None
+    assert invoice.currency is None
+    assert invoice.line_items == []
+    assert invoice.evidence == []
+
+
 def test_invalid_json_then_valid_json_succeeds_after_two_calls() -> None:
     extractor, client = make_extractor(["not valid JSON", valid_result_json()])
 

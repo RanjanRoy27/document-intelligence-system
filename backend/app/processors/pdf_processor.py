@@ -5,21 +5,42 @@ from __future__ import annotations
 import csv
 from datetime import date, datetime
 from decimal import Decimal
+import io
+import logging
+import math
 from pathlib import Path
 import shutil
+import subprocess
+from statistics import fmean
 from typing import Iterable
 
 import pymupdf
 
+from backend.app.config import settings
 from backend.app.schemas.contracts import CorruptFileError, ExtractionMethod, FileType, PageContent
 
 ROWS_PER_PAGE = 200
 OCR_LANGUAGE = "eng"
 OCR_DPI = 300
+LOW_OCR_QUALITY_WARNING = "low_ocr_quality"
+OCR_CONFIDENCE_UNAVAILABLE_WARNING = "ocr_confidence_unavailable"
+logger = logging.getLogger(__name__)
 
 
 class PdfProcessor:
     """S0 document processor; the historical class name remains a public import."""
+
+    def __init__(self, ocr_low_confidence_threshold: float | None = None) -> None:
+        self.ocr_low_confidence_threshold = (
+            settings.ocr_low_confidence_threshold
+            if ocr_low_confidence_threshold is None
+            else ocr_low_confidence_threshold
+        )
+        if (
+            not math.isfinite(self.ocr_low_confidence_threshold)
+            or not 0 <= self.ocr_low_confidence_threshold <= 100
+        ):
+            raise ValueError("OCR low-confidence threshold must be between 0 and 100")
 
     def process(self, path: Path) -> list[PageContent]:
         suffix = path.suffix.lower()
@@ -102,11 +123,17 @@ class PdfProcessor:
                 except Exception as exc:
                     raise CorruptFileError(f"unable to read PDF page: {path.name}") from exc
                 method = ExtractionMethod.DIGITAL
+                warnings: list[str] = []
                 if not text.strip():
-                    text = self._ocr_page(page, path)
+                    text, warnings = self._ocr_page(page, path)
                     method = ExtractionMethod.OCR
                 pages.append(
-                    PageContent(page_number=page_number, text=text, method=method)
+                    PageContent(
+                        page_number=page_number,
+                        text=text,
+                        method=method,
+                        warnings=warnings,
+                    )
                 )
             return pages
         finally:
@@ -117,14 +144,18 @@ class PdfProcessor:
         try:
             if document.needs_pass:
                 raise CorruptFileError(f"encrypted image document cannot be read: {path.name}")
-            return [
-                PageContent(
-                    page_number=page_number,
-                    text=self._ocr_page(page, path),
-                    method=ExtractionMethod.OCR,
+            pages: list[PageContent] = []
+            for page_number, page in enumerate(document, start=1):
+                text, warnings = self._ocr_page(page, path)
+                pages.append(
+                    PageContent(
+                        page_number=page_number,
+                        text=text,
+                        method=ExtractionMethod.OCR,
+                        warnings=warnings,
+                    )
                 )
-                for page_number, page in enumerate(document, start=1)
-            ]
+            return pages
         finally:
             document.close()
 
@@ -135,8 +166,7 @@ class PdfProcessor:
         except Exception as exc:
             raise CorruptFileError(f"unable to read document: {path.name}") from exc
 
-    @staticmethod
-    def _ocr_page(page, path: Path) -> str:
+    def _ocr_page(self, page, path: Path) -> tuple[str, list[str]]:
         if shutil.which("tesseract") is None:
             raise RuntimeError(
                 "Tesseract OCR is not installed; install tesseract-ocr and its language data"
@@ -147,9 +177,60 @@ class PdfProcessor:
                 dpi=OCR_DPI,
                 full=True,
             )
-            return page.get_text("text", textpage=text_page)
+            text = page.get_text("text", textpage=text_page)
         except Exception as exc:
             raise RuntimeError(f"OCR failed for {path.name}") from exc
+        try:
+            confidence = self._ocr_mean_word_confidence(page)
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.warning(
+                "OCR confidence unavailable for %s (error_type=%s)",
+                path.name,
+                type(exc).__name__,
+            )
+            confidence = None
+        warning = self._quality_warning(
+            confidence,
+            self.ocr_low_confidence_threshold,
+        )
+        return text, [warning] if warning is not None else []
+
+    @staticmethod
+    def _ocr_mean_word_confidence(page) -> float | None:
+        tesseract = shutil.which("tesseract")
+        if tesseract is None:
+            return None
+        image = page.get_pixmap(dpi=OCR_DPI, alpha=False).tobytes("png")
+        result = subprocess.run(
+            [
+                tesseract,
+                "stdin",
+                "stdout",
+                "--dpi",
+                str(OCR_DPI),
+                "-l",
+                OCR_LANGUAGE,
+                "tsv",
+            ],
+            input=image,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=True,
+        )
+        return _mean_valid_word_confidence(
+            result.stdout.decode("utf-8", errors="replace")
+        )
+
+    @staticmethod
+    def _quality_warning(
+        confidence: float | None,
+        threshold: float,
+    ) -> str | None:
+        if confidence is None:
+            return OCR_CONFIDENCE_UNAVAILABLE_WARNING
+        if confidence < threshold:
+            return LOW_OCR_QUALITY_WARNING
+        return None
 
     def _process_xlsx(self, path: Path) -> list[PageContent]:
         try:
@@ -333,6 +414,24 @@ class PdfProcessor:
             raise
         except Exception as exc:
             raise CorruptFileError(f"unable to read CSV file: {path.name}") from exc
+
+
+def _mean_valid_word_confidence(tsv_output: str) -> float | None:
+    rows = csv.DictReader(io.StringIO(tsv_output), delimiter="\t")
+    if not rows.fieldnames or not {"level", "conf", "text"}.issubset(rows.fieldnames):
+        return None
+
+    confidence_values: list[float] = []
+    for row in rows:
+        if row.get("level") != "5" or not (row.get("text") or "").strip():
+            continue
+        try:
+            confidence = float(row["conf"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(confidence) and 0 <= confidence <= 100:
+            confidence_values.append(confidence)
+    return fmean(confidence_values) if confidence_values else None
 
 
 def _format_row(values: Iterable[object]) -> str:

@@ -15,6 +15,7 @@ from backend.app.config import settings
 from backend.app.extraction.gemini_extractor import GeminiExtractor
 from backend.app.processors.pdf_processor import PdfProcessor
 from backend.app.queue.pg_queue import PostgresJobQueue
+from backend.app.services.embeddings import GeminiEmbedder
 from backend.app.schemas.contracts import (
     CorruptFileError,
     JobOut,
@@ -279,7 +280,9 @@ def _log_redacted_exception(
 def _build_worker() -> DocumentWorker:
     return DocumentWorker(
         queue=PostgresJobQueue(),
-        pipeline=DocumentPipeline(PdfProcessor(), GeminiExtractor()),
+        pipeline=DocumentPipeline(
+            PdfProcessor(), GeminiExtractor(), embedder=GeminiEmbedder()
+        ),
         poll_seconds=settings.worker_poll_seconds,
     )
 

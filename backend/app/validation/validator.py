@@ -153,7 +153,9 @@ class InvoiceValidator:
         for field in dict.fromkeys(invoice.uncertain_fields):
             issues.append(self._issue("V017", field=field, actual="uncertain"))
 
-        evidence_fields = {item.field for item in invoice.evidence}
+        evidence_fields = {
+            item.field for item in invoice.evidence if not item.superseded
+        }
         for field in CORE_FIELDS:
             if getattr(invoice, field) is not None and field not in evidence_fields:
                 issues.append(self._issue("V018", field=field, actual="evidence missing"))

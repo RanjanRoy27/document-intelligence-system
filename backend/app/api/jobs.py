@@ -3,25 +3,34 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from backend.app.db import get_db
-from backend.app.schemas.contracts import JobOut
+from backend.app.queue.pg_queue import PostgresJobQueue
+from backend.app.schemas.contracts import InvalidTransition, JobOut
+from backend.app.services.results import get_job as fetch_job
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
 
 @router.get("/{id}", response_model=JobOut)
 def get_job(id: UUID, session: Session = Depends(get_db)) -> JobOut:
-    row = session.execute(
-        text(
-            "SELECT id, document_id, status, attempts, max_attempts, error, "
-            "checkpoint AS progress, created_at, started_at, finished_at "
-            "FROM processing_jobs WHERE id = :job_id"
-        ),
-        {"job_id": id},
-    ).mappings().one_or_none()
-    if row is None:
+    job = fetch_job(session, id)
+    if job is None:
         raise HTTPException(status_code=404, detail="Job not found.")
-    return JobOut.model_validate(dict(row))
+    return job
+
+
+@router.post("/{id}/retry", status_code=202, response_model=JobOut)
+def retry_job(id: UUID, session: Session = Depends(get_db)) -> JobOut:
+    queue = PostgresJobQueue(session.get_bind())
+    try:
+        queue.retry(id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Job not found.") from exc
+    except InvalidTransition as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    job = fetch_job(session, id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    return job

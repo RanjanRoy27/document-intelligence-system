@@ -10,6 +10,7 @@ from backend.app.api.documents import router as documents_router
 from backend.app.api.health import router as health_router
 from backend.app.api.invoices import router as invoices_router
 from backend.app.api.jobs import router as jobs_router
+from backend.app.api.search import router as search_router
 from backend.app.schemas.contracts import ErrorBody, ErrorResponse
 
 app = FastAPI(title="Document Intelligence API", version="0.1.0")
@@ -49,7 +50,13 @@ def _register_router(router: APIRouter) -> None:
             )
 
 
-for api_router in (documents_router, jobs_router, invoices_router, health_router):
+for api_router in (
+    documents_router,
+    jobs_router,
+    invoices_router,
+    search_router,
+    health_router,
+):
     _register_router(api_router)
 
 
