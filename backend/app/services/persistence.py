@@ -40,6 +40,13 @@ def persist_results(
                     f"worker {worker_id!r} no longer owns job {job_id}"
                 )
 
+        page_count_update = connection.execute(
+            text("UPDATE documents SET page_count = :page_count WHERE id = :document_id"),
+            {"page_count": len(pages), "document_id": document_id},
+        )
+        if page_count_update.rowcount != 1:
+            raise KeyError(f"document {document_id} does not exist")
+
         _upsert_pages(connection, document_id, pages)
         _upsert_invoices(connection, document_id, extraction)
 

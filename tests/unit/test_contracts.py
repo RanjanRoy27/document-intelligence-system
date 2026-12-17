@@ -56,7 +56,8 @@ def test_pdf_processor_reads_text_layer_and_numbers_pages(tmp_path: Path) -> Non
     document = pymupdf.open()
     page = document.new_page()
     page.insert_text((72, 72), "Invoice INV-1001")
-    document.new_page()
+    second_page = document.new_page()
+    second_page.insert_text((72, 72), "Second digital page")
     document.save(pdf_path)
     document.close()
 
@@ -64,6 +65,7 @@ def test_pdf_processor_reads_text_layer_and_numbers_pages(tmp_path: Path) -> Non
 
     assert [page.page_number for page in pages] == [1, 2]
     assert "Invoice INV-1001" in pages[0].text
+    assert "Second digital page" in pages[1].text
     assert all(page.method == ExtractionMethod.DIGITAL for page in pages)
 
 

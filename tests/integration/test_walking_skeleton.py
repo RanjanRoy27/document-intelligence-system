@@ -6,11 +6,14 @@ from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
+import struct
 from typing import Any
 from uuid import UUID, uuid4
 
 import pymupdf
 import pytest
+import xlwt
+from openpyxl import Workbook
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
@@ -143,6 +146,26 @@ def _pdf_bytes(*page_texts: str) -> bytes:
     contents = document.tobytes()
     document.close()
     return contents
+
+
+def _tiff_bytes(pixmap: pymupdf.Pixmap) -> bytes:
+    width, height = pixmap.width, pixmap.height
+    pixels = pixmap.samples
+    tags = [
+        (256, 4, 1, width), (257, 4, 1, height), (258, 3, 1, 8),
+        (259, 3, 1, 1), (262, 3, 1, 1), (273, 4, 1, 0),
+        (274, 3, 1, 1), (277, 3, 1, 1), (278, 4, 1, height),
+        (279, 4, 1, len(pixels)), (284, 3, 1, 1),
+    ]
+    pixel_offset = 8 + 2 + len(tags) * 12 + 4
+    ifd = bytearray(struct.pack("<H", len(tags)))
+    for tag, field_type, count, value in tags:
+        packed_value = pixel_offset if tag == 273 else value
+        inline = struct.pack("<H", packed_value) + b"\0\0" if field_type == 3 else struct.pack("<I", packed_value)
+        ifd.extend(struct.pack("<HHI", tag, field_type, count))
+        ifd.extend(inline)
+    ifd.extend(struct.pack("<I", 0))
+    return b"II*\0\x08\0\0\0" + ifd + pixels
 
 
 def _upload_one(client: _ASGIClient, filename: str, contents: bytes, media_type="application/pdf"):
@@ -293,15 +316,84 @@ def test_upload_rejects_corrupt_pdf_per_item(api_context):
     assert list(api_context.upload_dir.iterdir()) == []
 
 
-def test_upload_rejects_pdf_with_no_extractable_text(api_context):
+def test_upload_rejects_encrypted_pdf_per_item(api_context):
+    source = pymupdf.open()
+    page = source.new_page()
+    page.insert_text((72, 72), "Encrypted invoice")
+    contents = source.tobytes(
+        encryption=pymupdf.PDF_ENCRYPT_AES_256,
+        owner_pw="owner-only",
+        user_pw="user-only",
+    )
+    source.close()
+
+    status, body = _upload_one(api_context.client, "encrypted.pdf", contents)
+
+    assert status == 202
+    assert body["results"][0]["accepted"] is False
+    assert body["results"][0]["error"]["code"] == "corrupt_file"
+    assert _document_job_event_counts(api_context.engine) == (0, 0, 0)
+    assert list(api_context.upload_dir.iterdir()) == []
+
+
+def test_upload_accepts_scanned_pdf_for_asynchronous_ocr(api_context):
     status, body = _upload_one(api_context.client, "scan.pdf", _pdf_bytes(""))
 
     assert status == 202
     result = body["results"][0]
-    assert result["accepted"] is False
-    assert result["error"]["code"] == "unsupported_file_type"
-    assert _document_job_event_counts(api_context.engine) == (0, 0, 0)
-    assert list(api_context.upload_dir.iterdir()) == []
+    assert result["accepted"] is True
+    assert result["document"]["page_count"] == 1
+    assert result["job_id"] is not None
+    assert _document_job_event_counts(api_context.engine) == (1, 1, 1)
+
+
+def test_upload_accepts_supported_image_and_spreadsheet_formats(api_context):
+    pdf = pymupdf.open()
+    page = pdf.new_page(width=300, height=100)
+    page.insert_text((20, 50), "Invoice image")
+    pixmap = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
+    png_bytes = pixmap.tobytes("png")
+    jpg_bytes = pixmap.tobytes("jpeg")
+    tiff_data = _tiff_bytes(pixmap)
+    pdf.close()
+
+    workbook = Workbook()
+    workbook.active.title = "Invoices"
+    workbook.active.append(["Invoice", "Total"])
+    workbook.active.append(["INV-X", "12.50"])
+    workbook.create_sheet("Items").append(["Description"])
+    xlsx_path = api_context.upload_dir / "fixture.xlsx"
+    workbook.save(xlsx_path)
+    xlsx_bytes = xlsx_path.read_bytes()
+    xlsx_path.unlink()
+
+    old_workbook = xlwt.Workbook()
+    old_workbook.add_sheet("Invoices").write(0, 0, "INV-XLS")
+    xls_path = api_context.upload_dir / "fixture.xls"
+    old_workbook.save(str(xls_path))
+    xls_bytes = xls_path.read_bytes()
+    xls_path.unlink()
+
+    uploads = [
+        ("invoice.png", png_bytes, "image/png"),
+        ("invoice.jpg", jpg_bytes, "image/jpeg"),
+        ("invoice.tiff", tiff_data, "image/tiff"),
+        ("invoice.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        ("invoice.xls", xls_bytes, "application/vnd.ms-excel"),
+        ("invoice.csv", b"Invoice,Total\nINV-CSV,25.00\n", "text/csv"),
+    ]
+    status, body = api_context.client.upload(uploads)
+
+    assert status == 202
+    assert [result["accepted"] for result in body["results"]] == [True] * len(uploads)
+    assert [result["document"]["file_type"] for result in body["results"]] == [
+        "png", "jpg", "tiff", "xlsx", "xls", "csv"
+    ]
+    assert body["results"][3]["document"]["page_count"] == 2
+    assert _document_job_event_counts(api_context.engine) == (6, 6, 6)
+    assert {path.suffix for path in api_context.upload_dir.iterdir()} == {
+        ".png", ".jpg", ".tiff", ".xlsx", ".xls", ".csv"
+    }
 
 
 def test_upload_accepts_pdf_with_text_even_if_another_page_is_blank(api_context):

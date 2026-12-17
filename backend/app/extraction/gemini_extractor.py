@@ -101,9 +101,7 @@ class GeminiExtractor:
         if not pages or not any(page.text.strip() for page in pages):
             return ExtractionResult(invoices=[], prompt_version=PROMPT_VERSION, model=self.model)
 
-        document_text = "\n\n".join(
-            f"--- Page {page.page_number} ---\n{page.text}" for page in pages
-        )
+        document_text = "\n\n".join(_format_page(page) for page in pages)
         request_text = f"{self.prompt}\n\nDocument text:\n{document_text}"
         last_error: ValidationError | ValueError | None = None
 
@@ -157,3 +155,12 @@ class GeminiExtractor:
                 last_error = exc
 
         raise ValueError("Gemini returned invalid invoice JSON after one retry") from last_error
+
+
+def _format_page(page: PageContent) -> str:
+    location = f"Page {page.page_number}"
+    if page.sheet_name is not None:
+        location += f" | Sheet: {page.sheet_name}"
+    if page.row_start is not None or page.row_end is not None:
+        location += f" | Rows: {page.row_start or page.row_end}-{page.row_end or page.row_start}"
+    return f"--- {location} ---\n{page.text}"

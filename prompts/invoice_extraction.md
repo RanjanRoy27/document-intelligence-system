@@ -16,3 +16,8 @@ Money and quantities must be JSON strings, never JSON numbers. Dates must be ISO
 dates (`YYYY-MM-DD`). Preserve the source's values and punctuation in evidence.
 Pages are numbered from 1. Use `line_items[0]` for the first line item's evidence
 path, `line_items[1]` for the second, and so on.
+
+Each supplied section identifies its source page. Spreadsheet sections also identify
+the worksheet and source row range. For spreadsheet evidence, set `page` to the
+section's page number, `sheet` to its worksheet name, and `row` to the exact source
+row supporting the value. Never infer or invent sheet names or row numbers.

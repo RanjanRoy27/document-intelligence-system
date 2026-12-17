@@ -28,5 +28,10 @@
 | 23 | Pin `PyMuPDF==2.2` | Read digital PDF text layers and page numbers. | â€” |
 | 24 | Pin `pytest==9.2.0` as the `test` extra | Run the project unit and integration tests without adding a production runtime dependency. | â€” |
 | 25 | Pin `python-multipart==0.0.34` | Parse FastAPI multipart file upload requests. | â€” |
+| 26 | Pin `openpyxl==3.1.5` | Read XLSX workbooks and preserve worksheet rows. | â€” |
+| 27 | Pin `xlrd==2.0.2` | Read legacy XLS workbooks and preserve worksheet rows. | â€” |
+| 28 | Install `tesseract-ocr` and `tesseract-ocr-eng` in the Docker image | PyMuPDF invokes Tesseract for OCR; the configured OCR language is English. Host runs need the Tesseract executable and English trained data too. | Additional OCR languages are required |
+| 29 | Pin `xlwt==1.3.0` as a test extra | Generate deterministic legacy XLS fixtures for processor tests. | â€” |
+| 30 | Pin `et-xmlfile==2.0.0` | Keep openpyxl's XML streaming dependency deterministic. | â€” |
 
 Add a row for every new dependency (rule 7 in AGENTS.md).

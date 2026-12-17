@@ -7,6 +7,8 @@ import logging
 import tempfile
 from pathlib import Path
 from uuid import uuid4
+import csv
+import zipfile
 
 from fastapi import UploadFile
 from sqlalchemy import text
@@ -55,26 +57,24 @@ def ingest_upload(upload: UploadFile, session: Session) -> UploadItemResult:
                 digest.update(chunk)
                 temporary_file.write(chunk)
 
-        if bytes(header).find(b"%PDF-") < 0:
+        try:
+            file_type = _detect_file_type(temporary_path, bytes(header))
+        except CorruptFileError:
+            return _rejected(filename, "corrupt_file", "The file is corrupt or unreadable.")
+        if file_type is None:
             return _rejected(
                 filename,
                 "unsupported_file_type",
-                "Only PDF files are accepted in this release.",
+                "This file format is not supported.",
             )
 
         try:
-            pages = PdfProcessor().process(temporary_path)
+            page_count = PdfProcessor().inspect(temporary_path, file_type)
         except CorruptFileError:
-            return _rejected(filename, "corrupt_file", "The PDF file is corrupt or unreadable.")
-        if not any(page.text.strip() for page in pages):
-            return _rejected(
-                filename,
-                "unsupported_file_type",
-                "PDFs without extractable text are not supported in this release.",
-            )
+            return _rejected(filename, "corrupt_file", "The file is corrupt or unreadable.")
 
         document_id = uuid4()
-        stored_path = upload_dir / f"{document_id}.pdf"
+        stored_path = upload_dir / f"{document_id}.{file_type.value}"
         temporary_path.replace(stored_path)
         temporary_path = None
 
@@ -85,7 +85,7 @@ def ingest_upload(upload: UploadFile, session: Session) -> UploadItemResult:
                     text(
                         "INSERT INTO documents "
                         "(id, filename, file_type, size_bytes, sha256, storage_path, page_count, status) "
-                        "VALUES (:id, :filename, 'pdf', :size_bytes, :sha256, :storage_path, "
+                        "VALUES (:id, :filename, :file_type, :size_bytes, :sha256, :storage_path, "
                         ":page_count, 'queued') "
                         "RETURNING id, filename, file_type, size_bytes, sha256, status, "
                         "reject_reason, duplicate_of, page_count, uploaded_at"
@@ -93,10 +93,11 @@ def ingest_upload(upload: UploadFile, session: Session) -> UploadItemResult:
                     {
                         "id": document_id,
                         "filename": filename,
+                        "file_type": file_type.value,
                         "size_bytes": size_bytes,
                         "sha256": digest.hexdigest(),
                         "storage_path": str(stored_path),
-                        "page_count": len(pages),
+                        "page_count": page_count,
                     },
                 ).mappings().one()
                 job_id = PostgresJobQueue().enqueue(document_id, connection=connection)
@@ -146,3 +147,44 @@ def _rejected(filename: str, code: str, message: str) -> UploadItemResult:
         accepted=False,
         error=ErrorBody(code=code, message=message),
     )
+
+
+def _detect_file_type(path: Path, header: bytes) -> FileType | None:
+    if b"%PDF-" in header[:1024]:
+        return FileType.PDF
+    if header.startswith(b"\xff\xd8\xff"):
+        return FileType.JPG
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return FileType.PNG
+    if header.startswith((b"II*\x00", b"MM\x00*")):
+        return FileType.TIFF
+    if header.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        return FileType.XLS
+    if header.startswith(b"PK\x03\x04"):
+        try:
+            with zipfile.ZipFile(path) as archive:
+                names = set(archive.namelist())
+        except (OSError, zipfile.BadZipFile) as exc:
+            raise CorruptFileError("corrupt ZIP-based upload") from exc
+        if "xl/workbook.xml" in names and "[Content_Types].xml" in names:
+            return FileType.XLSX
+        if "[Content_Types].xml" in names:
+            raise CorruptFileError("corrupt XLSX workbook")
+        return None
+
+    try:
+        with path.open("r", encoding="utf-8-sig", newline="") as stream:
+            sample = stream.read(8192)
+            stream.seek(0)
+            try:
+                csv.Sniffer().sniff(sample, delimiters=",;\t|")
+            except csv.Error:
+                rows = csv.reader(stream, strict=True)
+                sample_rows = list(rows)
+                if len(sample_rows) < 2 or any(len(row) != 1 for row in sample_rows):
+                    return None
+            return FileType.CSV if sample.strip() else None
+    except UnicodeDecodeError:
+        return None
+    except csv.Error as exc:
+        raise CorruptFileError("malformed CSV upload") from exc
