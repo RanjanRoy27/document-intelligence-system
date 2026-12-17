@@ -140,6 +140,7 @@ CREATE TABLE invoice_corrections (
     old_value    TEXT,
     new_value    TEXT,
     reason       TEXT,
+    source       TEXT        NOT NULL DEFAULT 'user_correction',
     corrected_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_corrections_invoice ON invoice_corrections (invoice_id);

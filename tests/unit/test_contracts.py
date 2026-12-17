@@ -1,6 +1,8 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pymupdf
 import pytest
@@ -9,9 +11,12 @@ from pydantic import ValidationError
 from backend.app.extraction.gemini_extractor import GeminiExtractor, RESPONSE_SCHEMA
 from backend.app.processors.pdf_processor import PdfProcessor
 from backend.app.schemas.contracts import (
+    CorrectionOut,
     CorruptFileError,
     ExtractionMethod,
     ExtractedInvoice,
+    FieldEvidence,
+    InvoiceCorrectionRequest,
     PageContent,
 )
 
@@ -49,6 +54,43 @@ def test_money_precision_rounds_half_up_and_rejects_overflow() -> None:
 def test_money_serializes_as_json_string() -> None:
     invoice = ExtractedInvoice.model_validate({"total": "1150.00"})
     assert json.loads(invoice.model_dump_json())["total"] == "1150.00"
+
+
+def test_legacy_evidence_defaults_to_not_superseded_and_serializes_additively() -> None:
+    legacy_evidence = {
+        "field": "total",
+        "value": "12.30",
+        "source_snippet": "Total 12.30",
+        "page": 1,
+    }
+
+    evidence = FieldEvidence.model_validate(legacy_evidence)
+
+    assert evidence.superseded is False
+    assert evidence.model_dump(mode="json")["superseded"] is False
+    assert FieldEvidence(**legacy_evidence, superseded=True).model_dump(mode="json")[
+        "superseded"
+    ] is True
+    assert "superseded" not in RESPONSE_SCHEMA["properties"]["invoices"]["items"]["properties"][
+        "evidence"
+    ]["items"]["properties"]
+
+
+def test_legacy_correction_defaults_source_and_request_contract_stays_unchanged() -> None:
+    correction = CorrectionOut(
+        id=uuid4(),
+        field="total",
+        old_value="12.30",
+        new_value="13.30",
+        corrected_at=datetime.now(timezone.utc),
+    )
+
+    assert correction.source == "user_correction"
+    assert json.loads(correction.model_dump_json())["source"] == "user_correction"
+    with pytest.raises(ValidationError):
+        InvoiceCorrectionRequest.model_validate(
+            {"total": "13.30", "evidence": [{"field": "total", "source_snippet": "Total 13.30"}]}
+        )
 
 
 def test_pdf_processor_reads_text_layer_and_numbers_pages(tmp_path: Path) -> None:

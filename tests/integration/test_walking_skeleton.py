@@ -538,6 +538,7 @@ def test_get_invoice_includes_lines_issues_and_corrections(api_context):
     assert Decimal(str(invoice.line_items[0].amount)) == Decimal("12.50")
     assert len(invoice.issues) == 1 and invoice.issues[0].id == issue_id
     assert len(invoice.corrections) == 1 and invoice.corrections[0].id == correction_id
+    assert invoice.corrections[0].source == "user_correction"
 
 
 def test_missing_document_job_and_invoice_return_not_found_error_response(api_context):

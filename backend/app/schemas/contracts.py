@@ -149,7 +149,7 @@ class _Strict(BaseModel):
 
 
 class FieldEvidence(_Strict):
-    """Where an extracted value came from. Every non-null field should have one."""
+    """Source evidence; superseded records remain as extraction history after correction."""
 
     field: str = Field(description="invoice field name, or 'line_items[2].amount' style path")
     value: Optional[str] = Field(default=None, description="value as written in the source")
@@ -157,6 +157,10 @@ class FieldEvidence(_Strict):
     page: Optional[int] = Field(default=None, ge=1, description="1-based PDF page / image number / sheet index")
     sheet: Optional[str] = None
     row: Optional[int] = Field(default=None, ge=1)
+    superseded: bool = Field(
+        default=False,
+        description="true when a later user correction means this evidence no longer supports the current value",
+    )
 
 
 class LineItem(_Strict):
@@ -380,6 +384,7 @@ class CorrectionOut(_Out):
     new_value: Optional[str] = None
     reason: Optional[str] = None
     corrected_at: datetime
+    source: str = "user_correction"
 
 
 class InvoiceOut(ExtractedInvoice):

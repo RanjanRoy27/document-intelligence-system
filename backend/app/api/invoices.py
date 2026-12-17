@@ -42,7 +42,7 @@ def get_invoice(id: UUID, session: Session = Depends(get_db)) -> InvoiceOut:
     ).mappings().all()
     corrections = session.execute(
         text(
-            "SELECT id, field, old_value, new_value, reason, corrected_at "
+            "SELECT id, field, old_value, new_value, reason, corrected_at, source "
             "FROM invoice_corrections WHERE invoice_id = :invoice_id ORDER BY corrected_at, id"
         ),
         {"invoice_id": id},

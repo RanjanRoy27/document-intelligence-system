@@ -23,6 +23,7 @@ Sync = validate + store + enqueue. Everything slow (OCR, LLM, embeddings) is asy
 - Currency: the model checks format only (3 letters, upper-cased). Unknown codes are flagged by V019 against `allowed_currencies` in `docs/validation_rules.yaml`, the only place the list lives.
 - Missing = `null`. Unsure = value kept + field name in `uncertain_fields`. Never guess, never compute a missing figure.
 - Evidence is requested, not enforced by the model. Absence is rule V018 (review), not a parse error.
+- `FieldEvidence.superseded` marks retained extraction evidence that no longer supports a corrected current value. The original snippet remains available for audit and is not replacement evidence.
 - Pages are 1-based. Images are page 1. For spreadsheets one sheet = one `PageContent` (`sheet_name`, `row_start/end`); very large sheets are split by row range.
 - Errors: `{"error": {"code", "message", "details"}}` (`ErrorResponse`). Per-file upload problems go inside `UploadResponse`, status stays 202.
 - Pagination: `page`, `page_size` (max 100), responses carry `total`.
@@ -53,7 +54,16 @@ documents.status and appends a processing_events row. Nothing else may change jo
 A zombie worker that lost its lease gets LeaseLostError on its next heartbeat/complete/fail and must stop without writing results.
 
 ## Review policy
-`needs_review = any ValidationIssue with triggers_review`. Every `PATCH /invoices/{id}` appends one `invoice_corrections` row per changed field, re-runs all rules, rebuilds `search_text` + embedding, and sets status `corrected` if no review-triggering issue remains, else `needs_review`.
+`needs_review = any ValidationIssue with triggers_review`. Every `PATCH /invoices/{id}` appends one `invoice_corrections` row per changed field with source `user_correction`, re-runs all rules, rebuilds `search_text` + embedding, and sets status `corrected` if no review-triggering issue remains, else `needs_review`. Original evidence is retained and marked superseded for the changed field; without new source-document evidence, V018 still requires review.
+
+Existing Compose database volumes do not rerun initialization SQL. Apply the idempotent correction-provenance migration from the repository root in PowerShell:
+
+```powershell
+Get-Content -Raw backend/db/migrations/0001_correction_provenance.sql |
+  docker compose exec -T db psql -U docsys -d docsys -v ON_ERROR_STOP=1 -1
+```
+
+The migration preserves correction rows and assigns `user_correction` to existing rows. It is safe to rerun.
 
 ## Search
 - Keyword: Postgres FTS on `invoices.tsv` / `document_pages.tsv` plus structured filters (supplier, number, currency, date range, status, needs_review).
